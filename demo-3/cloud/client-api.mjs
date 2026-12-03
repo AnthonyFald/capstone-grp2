@@ -1,3 +1,4 @@
+import {withQueueSchema,queueSlot,setQueuePaused,swapQueueSlots} from './queue-controls.mjs';
 import {applyConsolidation, combinedDocuments, emptyBoard, validateBoardCapacity} from './consolidation.mjs';
 import {publicBoard, readFrozenBoard} from './board-api.mjs';
 import {saveDrawing, openDrawing} from './drawings.mjs';
@@ -393,9 +394,42 @@ async function addProjectRecord(request, db, user, tools) {
   return tools.reply({record:{id:recordId,kind,visibility,dataClassification,title:name,scheduledFor:date,createdAt:at,author:user.name}},201);
 }
 
+async function queueAction(request, db, user, tools) {
+  const body = await tools.body(request);
+  const manager = capabilitiesFor(user).invite;
+  if (body.action==='pause' || body.action==='resume') {
+    if (!manager) fail(403,'forbidden','Only the GC manager can pause or resume this project.');
+    await setQueuePaused(db,user.project_id,body.action==='pause');
+    return tools.reply({ok:true});
+  }
+  const manageable = async id => {
+    if (typeof id!=='string') fail(400,'invalid_run','Choose a queued submission.');
+    const row = await getRun(db,user,id);
+    if (row.user_id!==user.id && !manager) fail(403,'forbidden','You cannot manage this submission.');
+    return row;
+  };
+  const first = await manageable(body.id);
+  if (body.action==='remove') {
+    if (first.status==='canceled') return tools.reply({ok:true});
+    const at = now();
+    const [canceled] = await db.batch([
+      db.prepare("UPDATE jobs SET status='canceled',stage='Removed from queue',completed_at=?,lease_expires_at=NULL WHERE id=? AND status IN ('queued','running')").bind(at,first.id),
+      db.prepare("UPDATE job_attempts SET status='canceled',ended_at=? WHERE job_id=? AND status='running' AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND status='canceled')").bind(at,first.id,first.id)
+    ]);
+    if (!canceled.meta?.changes) fail(409,'queue_changed','This submission already left the queue. Refresh to see its result.');
+  } else if (body.action==='move') {
+    const second = await manageable(body.otherId);
+    if (first.id===second.id || typeof body.slot!=='string' || typeof body.otherSlot!=='string') fail(400,'invalid_order','Choose two different waiting submissions.');
+    const swapped = await withQueueSchema(db, () => swapQueueSlots(db,{id:first.id,slot:body.slot},{id:second.id,slot:body.otherSlot}));
+    if (!swapped) fail(409,'queue_changed','The queue changed. Check the updated order.');
+  } else fail(400,'invalid_action','Unknown queue action.');
+  return tools.reply({ok:true});
+}
+
 async function dashboard(db, user, reply) {
-  const result = await readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+' '+runTables+' WHERE '+access+' ORDER BY j.created_at DESC,j.id DESC').bind(user.id,...accessParams(user)).all());
+  const result = await withQueueSchema(db, () => readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+','+queueSlot('j')+' AS queue_slot '+runTables+' WHERE '+access+' ORDER BY j.created_at DESC,j.id DESC').bind(user.id,...accessParams(user)).all()));
   const rows = result.results || [];
+  const paused = await withQueueSchema(db, () => db.prepare('SELECT project_id FROM client_queue_pauses WHERE project_id=?').bind(user.project_id).first());
   const last = await db.prepare("SELECT MAX(last_seen_at) AS last_seen_at FROM principals WHERE role='runner' AND revoked_at IS NULL").first();
   const lastSeenAt = last?.last_seen_at || null;
   const board = publicBoard(await readClientBoard(db,user.id,0));
@@ -405,7 +439,7 @@ async function dashboard(db, user, reply) {
   for (const row of active.results||[]) guidance[row.shareable?'shared':'private'].push(guidanceView(row));
   const projectRecords = await listProjectRecords(db,user);
   const drawings = await db.prepare('SELECT id,filename,size FROM client_drawings WHERE project_id=? ORDER BY filename COLLATE NOCASE,id').bind(user.project_id).all();
-  return reply({...accountView(user), drawings:drawings.results, runner:{online:!!lastSeenAt&&Date.parse(lastSeenAt)>Date.now()-90000,lastSeenAt},runs:rows.map(row=>runView(row,user)),board,sharedBoard,projectRecords,guidance,evaluation:metricsView(rows)});
+  return reply({...accountView(user), drawings:drawings.results, runner:{online:!!lastSeenAt&&Date.parse(lastSeenAt)>Date.now()-90000,lastSeenAt},queuePaused:!!paused,runs:rows.map(row=>({...runView(row,user),...(row.status==='queued' ? {slot:row.queue_slot} : {})})),board,sharedBoard,projectRecords,guidance,evaluation:metricsView(rows)});
 }
 
 async function queue(request, db, user, tools) {
@@ -554,6 +588,7 @@ export async function handleClient(request, env, route, tools) {
   }
   const drawingMatch = name.match(/^\/drawings\/(drawing_[a-f0-9-]+)$/);
   if (drawingMatch && method==='GET') return openDrawing(db,user.project_id,drawingMatch[1],fail);
+  if (method==='POST' && name==='/queue-control') return queueAction(request,db,user,tools);
   if (method==='GET' && name==='/dashboard') return dashboard(db,user,tools.reply);
   if (method==='POST' && name==='/runs') return queue(request,db,user,tools);
   if (method==='POST' && name==='/invites') return invite(request,db,user,tools);

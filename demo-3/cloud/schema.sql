@@ -139,6 +139,8 @@ CREATE TABLE IF NOT EXISTS client_runs (
 );
 CREATE INDEX IF NOT EXISTS client_runs_user ON client_runs(user_id);
 CREATE INDEX IF NOT EXISTS client_runs_project ON client_runs(project_id,shared);
+CREATE TABLE IF NOT EXISTS client_queue_pauses (project_id TEXT PRIMARY KEY REFERENCES client_projects(id));
+CREATE TABLE IF NOT EXISTS client_queue_order (job_id TEXT PRIMARY KEY REFERENCES client_runs(job_id), slot TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS client_draft_edits (
   job_id TEXT PRIMARY KEY REFERENCES client_runs(job_id),
   version INTEGER NOT NULL,

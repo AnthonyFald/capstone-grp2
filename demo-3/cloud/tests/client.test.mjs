@@ -428,3 +428,48 @@ test('architect drawings preserve original PDF bytes, deduplicate uploads and st
   assert.equal((await s.client('/project-name',{cookie:manager.cookie,body:{name:'Evergreen'}})).status,200);
   assert.equal((await s.client('/dashboard',{cookie:field.cookie})).data.project.name,'Evergreen');
 });
+
+test('project queue controls change claims, protect other projects and fence interrupted runs', async t => {
+  const s = setup(t);
+  const manager = await signup(s,'queue-manager','gc');
+  const field = await inviteTeammate(s,manager,'queue-field','gc','gc_employee');
+  const other = await signup(s,'queue-other','gc');
+  const token = await runner(s);
+  const control = (body,cookie=manager.cookie) => s.client('/queue-control',{cookie,body});
+  const queue = async (name,cookie=manager.cookie) => assertStatus(await s.client('/runs',{cookie,body:rfi(name,'Confirm the specified door hardware.')}),201).data.run;
+  const claim = async () => assertStatus(await s.call('/runner/claim',{token,body:{capabilities:['rfi']}}),200).data;
+  const dashboard = async () => assertStatus(await s.client('/dashboard',{cookie:manager.cookie}),200).data;
+  s.db.exec('DROP TABLE client_queue_order; DROP TABLE client_queue_pauses');
+  assert.equal((await claim()).job,null);
+  assertStatus(await control({action:'pause'},field.cookie),403);
+  assertStatus(await control({action:'pause'}),200);
+  const first = await queue('Queue-A'), second = await queue('Queue-B');
+  const outside = await queue('Other-site',other.cookie);
+  assertStatus(await control({action:'remove',id:outside.id}),404);
+  assert.equal((await claim()).job.id,outside.id);
+  assert.equal((await claim()).job,null);
+  const snap = await dashboard();
+  assert.equal(snap.queuePaused,true);
+  const slot = id => snap.runs.find(r => r.id===id).slot;
+  const move = {action:'move',id:second.id,otherId:first.id,slot:slot(second.id),otherSlot:slot(first.id)};
+  assertStatus(await control(move),200);
+  assertStatus(await control(move),409);
+  assertStatus(await control({action:'resume'}),200);
+  let active = await claim();
+  assert.equal(active.job.id,second.id);
+  assertStatus(await control({action:'remove',id:first.id}),200);
+  for (let i=0;i<4;i++) {
+    assertStatus(await control({action:'pause'}),200);
+    assertStatus(await s.call('/runner/jobs/'+active.job.id+'/heartbeat',{token,body:{leaseToken:active.leaseToken}}),409);
+    assert.equal((await claim()).job,null);
+    assertStatus(await control({action:'resume'}),200);
+    active = await claim();
+    assert.equal(active.job.id,second.id);
+  }
+  await complete(s,token,active,consolidation(active));
+  assertStatus(await control({action:'remove',id:second.id}),409);
+  const final = await dashboard();
+  assert.equal(final.queuePaused,false);
+  assert.equal(final.runs.find(r=>r.id===first.id).status,'canceled');
+  assert.equal(final.runs.find(r=>r.id===second.id).status,'completed');
+});

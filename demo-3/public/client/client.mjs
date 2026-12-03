@@ -246,11 +246,35 @@ function paintDashboard() {
   $('runner-status').className = 'badge ' + (available ? 'online' : 'waiting');
   $('runner-status').textContent = available ? 'Review service online' : 'Review service offline';
   const waiting = arr(runs).filter(run => active(run.status));
+  const paused = state.dashboard.queuePaused;
+  const toggle = $('queue-toggle');
+  toggle.hidden = !capabilities?.invite;
+  toggle.textContent = paused ? 'Resume processing' : 'Pause processing';
+  toggle.disabled = queueBusy;
   const running = waiting.filter(run => run.status === 'running').length;
-  $('queue-summary').textContent = waiting.length
+  $('queue-summary').textContent = paused ? 'Project processing is paused. ' + waiting.length + ' waiting.' : waiting.length
     ? [running + ' processing', (waiting.length - running) + ' waiting', available ? '' : 'Waiting submissions resume when the service is online.'].filter(Boolean).join(' · ')
     : 'No submissions are waiting or processing.';
-  $('queued-runs').replaceChildren(...waiting.sort((a,b) => Number(b.status==='running') - Number(a.status==='running') || a.createdAt.localeCompare(b.createdAt)).map(runRow));
+  const ordered = waiting.sort((a,b) => Number(b.status==='running') - Number(a.status==='running') || (a.slot || a.createdAt).localeCompare(b.slot || b.createdAt));
+  $('queued-runs').replaceChildren(...ordered.map((run,i) => {
+    const row = runRow(run);
+    if (!(run.owner || capabilities?.invite)) return row;
+    const controls = row.querySelector('.actions');
+    if (run.status==='queued') {
+      for (const [label,other] of [['Move up',ordered[i-1]],['Move down',ordered[i+1]]]) {
+        const move = button(label, () => manageQueue({action:'move',id:run.id,slot:run.slot,otherId:other.id,otherSlot:other.slot}), 'button-quiet');
+        move.disabled = queueBusy || !other || other.status!=='queued' || !(other.owner || capabilities?.invite);
+        move.setAttribute('aria-label',label+' · '+run.title);
+        controls.append(move);
+      }
+    }
+    const remove = button('Remove', () => {
+      if (window.confirm('Remove “'+run.title+'” from processing? Its submission will remain in Unfinished submissions.')) manageQueue({action:'remove',id:run.id});
+    },'button-quiet');
+    remove.disabled = queueBusy;
+    controls.append(remove);
+    return row;
+  }));
   const stopped = arr(runs).filter(run => !active(run.status) && run.status !== 'completed');
   $('stopped-submissions').hidden = !stopped.length;
   $('stopped-runs').replaceChildren(...stopped.map(runRow));
@@ -520,6 +544,29 @@ function paintSavedGuidance(guidance) {
   $('saved-guidance').hidden = !groups.length;
   $('guidance-lists').replaceChildren(...groups);
 }
+let queueBusy = false;
+
+async function manageQueue(command) {
+  if (queueBusy) return;
+  queueBusy = true;
+  paintDashboard();
+  try {
+    await api('/queue-control',command);
+    notice();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    await refreshDashboard({quiet:true});
+    queueBusy = false;
+    if (state.dashboard) paintDashboard();
+  }
+}
+
+$('queue-toggle').addEventListener('click', () => {
+  const paused = state.dashboard.queuePaused;
+  if (!paused && !window.confirm('Pause processing for this project? Any active drafts will restart from the beginning when you resume.')) return;
+  manageQueue({action:paused ? 'resume' : 'pause'});
+});
 const reviewTabs = [...$('review-tabs').querySelectorAll('[role="tab"]')];
 let selectedReviewKind = 'all';
 
