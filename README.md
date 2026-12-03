@@ -21,7 +21,7 @@ We studied whether a concrete flooring subcontractor could use existing construc
 
 In **Evergreen High School Replacement**, open **MT-021 · B104 slab coordination** in Reviews to inspect the meeting draft. In the project library, open **B104 | Verify the approved slab reference** and follow the A2.12 sheet link. The Floor plans section also lists the original PDF drawings for the team to open. Architects and the GC manager can upload sheets there. The review model uses the submitted text records. The PDF sheets are available for the reviewer to consult.
 
-Allow about two minutes. Before class, sign in to the team's test project and locate the completed D-24 door-opening draft in the review queue. Open the request, expand its source evidence, and compare the 910 mm width with the cited door schedule for the Mezzanine M2 west service vestibule. Check the revision and location. Show where the reviewer can accept the draft or request changes. A distinct firestop question still needs its own direction. Slide 7 includes the captured synthetic draft if the classroom connection is unavailable.
+Allow about two minutes for the live walkthrough. Slide 7 includes a captured D-24 door-opening draft from the earlier synthetic case as a fallback if the classroom connection is unavailable.
 
 ## Hosting and model operation
 
