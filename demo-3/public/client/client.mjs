@@ -208,6 +208,8 @@ $('signout').addEventListener('click', async () => {
     $('shared-board-list').replaceChildren();
     $('guidance-lists').replaceChildren();
     $('project-record-groups').replaceChildren();
+    $('library-search').value = '';
+    $('library-kind').value = '';
     $('result-body').replaceChildren();
     notice('Signed out.');
     navigate('home');
@@ -333,9 +335,17 @@ function projectDate(value) {
 
 function paintProjectRecords(records, capabilities) {
   $('add-project-record').hidden = !(capabilities?.addDocument || capabilities?.plan);
-  const groups = Object.entries(recordTypes).map(([kind, title]) => {
+  const all = arr(records);
+  const query = $('library-search').value.trim().toLowerCase();
+  const kindFilter = $('library-kind').value;
+  const matching = all.filter(row => (!kindFilter || row.kind === kindFilter) && row.title.toLowerCase().includes(query));
+  const filtered = Boolean(query || kindFilter);
+  $('library-count').textContent = filtered ? matching.length + ' of ' + all.length + ' records' : all.length + (all.length === 1 ? ' record' : ' records');
+  const groups = [];
+  for (const [kind, title] of Object.entries(recordTypes)) {
+    const rows = matching.filter(row => row.kind === kind);
+    if (filtered && !rows.length) continue;
     const section = element('section', null, 'guidance-list');
-    const rows = arr(records).filter(row => row.kind === kind);
     if (kind === 'milestone') rows.sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
     const list = element('ul', null, 'board-list');
     for (const row of rows) {
@@ -348,11 +358,19 @@ function paintProjectRecords(records, capabilities) {
       item.append(info, open);
       list.append(item);
     }
-    section.append(element('h3', title), rows.length ? list : element('p', 'Nothing added yet.', 'field-help'));
-    return section;
-  });
+    section.append(element('h3', title + ' (' + rows.length + ')'), rows.length ? list : element('p', 'Nothing added yet.', 'field-help'));
+    groups.push(section);
+  }
+  if (!groups.length) groups.push(element('p', 'No matching records.', 'field-help'));
   $('project-record-groups').replaceChildren(...groups);
 }
+
+function filterLibrary() {
+  if (state.dashboard) paintProjectRecords(state.dashboard.projectRecords, state.dashboard.capabilities);
+  $('project-record-groups').scrollTop = 0;
+}
+$('library-search').addEventListener('input', filterLibrary);
+$('library-kind').addEventListener('change', filterLibrary);
 
 async function openProjectRecord(id) {
   const requestId = ++state.detailRequest;

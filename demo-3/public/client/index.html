@@ -92,7 +92,13 @@
           <div id="runs"></div>
         </section>
         <section id="project-records" class="panel library-panel" aria-labelledby="project-records-heading" tabindex="-1">
-          <div class="section-title"><div><h2 id="project-records-heading">Project library</h2><p>Documents, tasks, and milestones.</p></div><button type="button" class="button button-secondary" id="add-project-record" hidden>Add record</button></div>
+          <div class="section-title"><div><h2 id="project-records-heading">Project library</h2><p id="library-count" role="status"></p></div><button type="button" class="button button-secondary" id="add-project-record" hidden>Add record</button></div>
+          <div class="library-filters">
+            <input type="search" id="library-search" aria-label="Search record titles" placeholder="Search titles or record IDs">
+            <select id="library-kind" aria-label="Filter by record type">
+              <option value="">All records</option><option value="document">Documents</option><option value="task">Tasks</option><option value="milestone">Milestones</option>
+            </select>
+          </div>
           <div id="project-record-groups"></div>
         </section>
       </div>

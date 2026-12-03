@@ -280,5 +280,8 @@ dialog::backdrop { background: #351e3463; backdrop-filter: blur(4px); }
 
 /* Keep the review queue and drawing register within reach on a populated project. */
 #project-record-groups { max-height: 32rem; overflow-y: auto; }
+.library-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.library-filters input { flex: 2 1 11rem; min-width: 0; }
+.library-filters select { flex: 1 1 7rem; min-width: 0; }
 #drawing-list a { overflow-wrap: anywhere; }
 #drawing-status:empty { display: none; }
