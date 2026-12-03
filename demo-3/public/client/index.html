@@ -15,6 +15,7 @@
     <a class="brand" href="#home" aria-label="Field Office home"><span class="brand-mark" aria-hidden="true"></span><span>Field Office</span></a>
     <nav class="top-nav" id="workspace-nav" aria-label="Workspace navigation" hidden>
       <a id="workspace-link" href="#workspace" hidden>Overview</a>
+      <button type="button" data-jump="processing-queue">Processing queue</button>
       <button type="button" data-jump="review-workspace">Reviews</button>
       <button type="button" data-jump="project-records">Project library</button>
       <button type="button" data-jump="drawing-library">Floor plans</button>
@@ -76,7 +77,6 @@
         <div><p id="project-role" class="kicker"></p><h1 id="project-heading"></h1><p id="workspace-intro" class="lead"></p></div>
         <div class="actions"><button type="button" class="button button-secondary" id="rename-project" hidden>Rename project</button><button type="button" class="button button-secondary" id="refresh">Refresh</button><button type="button" class="button button-primary" id="invite-button" hidden>Invite teammate</button></div>
       </div>
-      <div class="status-line" role="status"><span id="runner-status" class="badge"></span><span id="runner-note"></span></div>
       <section id="start-workflows" class="workflow-section workspace-workflows" aria-labelledby="start-heading">
         <h2 id="start-heading">New review</h2>
         <div class="workflow-grid">
@@ -85,11 +85,22 @@
           <button type="button" class="workflow-card workflow-launch" data-workflow="meeting"><span class="tool-icon meeting" aria-hidden="true"></span><span><strong>Meeting notes</strong><small>Turn a transcript into decisions and actions</small></span><span class="launch-plus" aria-hidden="true">+</span></button>
         </div>
       </section>
+      <section class="panel queue-panel" id="processing-queue" aria-labelledby="queue-heading" tabindex="-1">
+        <div class="section-title"><div><h2 id="queue-heading">Processing queue</h2><p id="queue-summary" role="status"></p></div><span id="runner-status" class="badge"></span></div>
+        <div id="queued-runs"></div>
+        <details id="stopped-submissions" hidden><summary>Unfinished submissions</summary><div id="stopped-runs"></div></details>
+      </section>
       <div class="workspace-grid">
         <section class="panel run-panel" id="review-workspace" aria-labelledby="runs-heading" tabindex="-1">
-          <div class="section-title"><div><h2 id="runs-heading">Reviews</h2><p id="runs-scope"></p></div><div id="run-filter-field" hidden><label for="run-filter" class="sr-only">Filter reviews</label><select id="run-filter"><option value="all">All reviews</option><option value="pending">In progress</option><option value="complete">Completed</option></select></div></div>
-          <div class="metrics-grid" id="workspace-metrics"></div>
-          <div id="runs"></div>
+          <div class="section-title"><div><h2 id="runs-heading">Reviews</h2><p>Open a completed draft to check its sources and record your review. Newest completions appear first.</p></div></div>
+          <div id="review-tabs" class="review-tabs" role="tablist" aria-label="Review type">
+            <button type="button" role="tab" id="tab-all" aria-controls="runs" aria-selected="true" tabindex="0" data-review-kind="all">All<span></span></button>
+            <button type="button" role="tab" id="tab-rfi" aria-controls="runs" aria-selected="false" tabindex="-1" data-review-kind="rfi">RFI coordination<span></span></button>
+            <button type="button" role="tab" id="tab-daily" aria-controls="runs" aria-selected="false" tabindex="-1" data-review-kind="daily">Daily reports<span></span></button>
+            <button type="button" role="tab" id="tab-meeting" aria-controls="runs" aria-selected="false" tabindex="-1" data-review-kind="meeting">Meeting notes<span></span></button>
+          </div>
+          <p id="review-counts" class="field-help" role="status"></p>
+          <div id="runs" role="tabpanel" aria-labelledby="tab-all" tabindex="0"></div>
         </section>
         <section id="project-records" class="panel library-panel" aria-labelledby="project-records-heading" tabindex="-1">
           <div class="section-title"><div><h2 id="project-records-heading">Project library</h2><p>Find source documents, follow-up tasks, and project deadlines. Use New review to send records for processing.</p><p id="library-count" role="status"></p></div><button type="button" class="button button-secondary" id="add-project-record" hidden>Add record</button></div>

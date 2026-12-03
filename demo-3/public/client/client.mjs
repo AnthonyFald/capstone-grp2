@@ -47,11 +47,6 @@ function button(label, handler, className = 'button-secondary') {
 function badge(label, tone) {
   return element('span', label, 'badge ' + tone);
 }
-function metric(value, label) {
-  const card = element('div', null, 'metric');
-  card.append(element('strong', String(value)), element('span', label));
-  return card;
-}
 function formError(form, message = '') {
   const target = form.querySelector('.form-error');
   target.textContent = message;
@@ -204,7 +199,8 @@ $('signout').addEventListener('click', async () => {
   try {
     await api('/logout', {});
     state.dashboard = null;
-    $('runs').replaceChildren();
+    selectedReviewKind = 'all';
+    for (const id of ['runs','queued-runs','stopped-runs']) $(id).replaceChildren();
     $('board-list').replaceChildren();
     $('shared-board-list').replaceChildren();
     $('guidance-lists').replaceChildren();
@@ -240,8 +236,8 @@ function paintDashboard() {
   $('workspace-intro').textContent = user.name;
   $('invite-button').hidden = !capabilities?.invite;
   $('start-workflows').hidden = !canSubmit;
-  $('workspace-metrics').hidden = !canSubmit;
-  $('review-workspace').hidden = !canSubmit;
+  $('processing-queue').hidden = !canSubmit && !arr(runs).length;
+  $('review-workspace').hidden = !canSubmit && !arr(runs).length;
   for (const link of jumpLinks) {
     const section = $(link.dataset.jump);
     link.hidden = !section || section.hidden;
@@ -249,13 +245,15 @@ function paintDashboard() {
   const available = runner?.online === true;
   $('runner-status').className = 'badge ' + (available ? 'online' : 'waiting');
   $('runner-status').textContent = available ? 'Review service online' : 'Review service offline';
-  $('runner-note').textContent = available ? 'Reviews run in queue order.' : 'New reviews stay queued until processing resumes.';
-  $('workspace-metrics').replaceChildren(
-    metric(arr(runs).filter(run => active(run.status)).length, 'In progress'),
-    metric(arr(runs).filter(run => run.status === 'completed' && run.canReview).length, 'Ready for review'),
-    metric(arr(runs).filter(run => run.reviewed).length, 'Reviewed')
-  );
-  $('runs-scope').textContent = 'Track processing here. Open a completed review to check its draft and sources.';
+  const waiting = arr(runs).filter(run => active(run.status));
+  const running = waiting.filter(run => run.status === 'running').length;
+  $('queue-summary').textContent = waiting.length
+    ? [running + ' processing', (waiting.length - running) + ' waiting', available ? '' : 'Waiting submissions resume when the service is online.'].filter(Boolean).join(' · ')
+    : 'No submissions are waiting or processing.';
+  $('queued-runs').replaceChildren(...waiting.sort((a,b) => Number(b.status==='running') - Number(a.status==='running') || a.createdAt.localeCompare(b.createdAt)).map(runRow));
+  const stopped = arr(runs).filter(run => !active(run.status) && run.status !== 'completed');
+  $('stopped-submissions').hidden = !stopped.length;
+  $('stopped-runs').replaceChildren(...stopped.map(runRow));
   for (const [records, section, list] of [[board, 'project-board', 'board-list'], [sharedBoard, 'shared-board', 'shared-board-list']]) {
     const tasks = arr(records?.tasks);
     $(section).hidden = !tasks.length;
@@ -522,44 +520,60 @@ function paintSavedGuidance(guidance) {
   $('saved-guidance').hidden = !groups.length;
   $('guidance-lists').replaceChildren(...groups);
 }
+const reviewTabs = [...$('review-tabs').querySelectorAll('[role="tab"]')];
+let selectedReviewKind = 'all';
+
+function runRow(run) {
+  const row = element('article', null, 'run-row');
+  const heading = element('div');
+  const scope = run.shared ? 'Shared with GC reviewers' : 'Private';
+  const submitter = typeof run.submittedBy === 'string' ? run.submittedBy : run.submittedBy?.name;
+  heading.append(workflowLabel(run.kind),element('h3', run.title), element('p', [submitter, scope, shortDate(run.completedAt || run.createdAt)].filter(Boolean).join(' · ')));
+  const controls = element('div', null, 'actions');
+  const label = run.status === 'completed' ? (run.reviewed && !run.canReview ? 'View review' : 'Open draft') : 'View status';
+  controls.append(badge(run.reviewed && !run.canReview ? 'Reviewed' : statuses[run.status] || 'Pending', run.status), button(label, () => openRun(run.id), 'button-quiet'));
+  row.append(heading, controls);
+  return row;
+}
+
 function paintRuns() {
-  const allRuns = arr(state.dashboard?.runs);
-  const filter = $('run-filter').value;
-  const runs = allRuns.filter(run => filter === 'all' || (filter === 'pending' ? active(run.status) : run.status === 'completed'));
-  $('run-filter-field').hidden = allRuns.length < 2;
-  if (!runs.length) {
-    const empty = element('div', null, 'empty');
-    empty.append(element('h3', allRuns.length ? 'No matching reviews' : 'No reviews yet'), element('p', allRuns.length ? 'Try a different filter.' : 'Start a review to track its status here.'));
-    $('runs').replaceChildren(empty);
-    return;
+  const completed = arr(state.dashboard?.runs).filter(run => run.status === 'completed')
+    .sort((a,b) => (b.completedAt || b.createdAt).localeCompare(a.completedAt || a.createdAt) || b.id.localeCompare(a.id));
+  const matches = completed.filter(run => selectedReviewKind === 'all' || run.kind === selectedReviewKind);
+  for (const tab of reviewTabs) {
+    const kind = tab.dataset.reviewKind;
+    const selected = selectedReviewKind === kind;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    tab.querySelector('span').textContent = kind === 'all' ? completed.length : completed.filter(run => run.kind === kind).length;
   }
-  const sections = new Map();
-  for (const run of runs) {
-    const sectionTitle = active(run.status) ? 'Processing queue' : run.status === 'completed' ? 'Completed reviews' : 'Other submissions';
-    if (!sections.has(sectionTitle)) {
-      const section = element('section', null, 'run-section');
-      section.append(element('h3',sectionTitle));
-      sections.set(sectionTitle,section);
-    }
-    const row = element('article', null, 'run-row');
-    const heading = element('div');
-    const scope = run.shared ? 'Shared with GC reviewers' : 'Private';
-    const submitter = typeof run.submittedBy === 'string' ? run.submittedBy : run.submittedBy?.name;
-    heading.append(workflowLabel(run.kind),element('h4', run.title), element('p', [submitter, scope, shortDate(run.createdAt)].filter(Boolean).join(' · ')));
-    const controls = element('div', null, 'actions');
-    const label = run.status === 'completed' ? (run.reviewed && !run.canReview ? 'View review' : 'Open draft') : 'View status';
-    controls.append(badge(run.reviewed && !run.canReview ? 'Reviewed' : statuses[run.status] || 'Pending', run.status), button(label, () => openRun(run.id), 'button-quiet'));
-    row.append(heading, controls);
-    sections.get(sectionTitle).append(row);
-  }
-  $('runs').replaceChildren(...['Processing queue','Completed reviews','Other submissions'].map(title => sections.get(title)).filter(Boolean));
+  const counts = $('review-counts');
+  counts.hidden = !matches.length;
+  counts.textContent = matches.filter(run => run.canReview).length + ' ready for your review · ' + matches.filter(run => run.reviewed).length + ' reviewed';
+  const panel = $('runs');
+  panel.setAttribute('aria-labelledby','tab-'+selectedReviewKind);
+  panel.replaceChildren(...matches.map(runRow));
+  if (!matches.length) panel.append(element('p', selectedReviewKind === 'all' ? 'Completed reviews will appear here.' : 'No completed reviews in this category yet.', 'field-help'));
+}
+
+for (const [i,tab] of reviewTabs.entries()) {
+  tab.addEventListener('click', () => {
+    selectedReviewKind = tab.dataset.reviewKind;
+    paintRuns();
+  });
+  tab.addEventListener('keydown', event => {
+    const next = {ArrowRight:(i+1)%reviewTabs.length,ArrowLeft:(i+reviewTabs.length-1)%reviewTabs.length,Home:0,End:reviewTabs.length-1}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    reviewTabs[next].focus();
+    reviewTabs[next].click();
+  });
 }
 function workflowLabel(kind) {
   const label = element('span', kinds[kind]?.label || 'Review', 'workflow-label');
   label.dataset.workflow = kind;
   return label;
 }
-$('run-filter').addEventListener('change', paintRuns);
 $('refresh').addEventListener('click', () => refreshDashboard());
 
 const runForm = $('run-form');

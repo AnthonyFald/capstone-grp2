@@ -394,7 +394,7 @@ async function addProjectRecord(request, db, user, tools) {
 }
 
 async function dashboard(db, user, reply) {
-  const result = await readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+' '+runTables+' WHERE '+access+' ORDER BY j.created_at DESC,j.id DESC LIMIT 40').bind(user.id,...accessParams(user)).all());
+  const result = await readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+' '+runTables+' WHERE '+access+' ORDER BY j.created_at DESC,j.id DESC').bind(user.id,...accessParams(user)).all());
   const rows = result.results || [];
   const last = await db.prepare("SELECT MAX(last_seen_at) AS last_seen_at FROM principals WHERE role='runner' AND revoked_at IS NULL").first();
   const lastSeenAt = last?.last_seen_at || null;
