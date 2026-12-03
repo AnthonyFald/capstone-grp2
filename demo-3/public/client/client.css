@@ -177,7 +177,18 @@ input[type=checkbox] { flex: none; margin: 3px 0 0; width: 16px; height: 16px; a
 .workflow-launch strong, .workflow-launch small { display: block; }
 .workflow-launch strong { font-size: .94rem; font-weight: 660; overflow-wrap: anywhere; }
 .workflow-launch small { margin-top: 2px; color: var(--muted); font-size: .81rem; }
-.launch-arrow { color: var(--accent-hover); padding: 2px; }
+.launch-plus { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #ffffffa8; color: inherit; font-size: 1.25rem; line-height: 1; }
+.workflow-label, .board-list .workflow-label { display: inline-block; width: fit-content; padding: 2px 8px; margin: 0 0 4px; font-size: .73rem; font-weight: 700; border-radius: 5px; }
+.workflow-label[data-workflow=rfi] { background: #efd5e9; color: #68244f; }
+.workflow-label[data-workflow=daily] { background: var(--coral-soft); color: #813021; }
+.workflow-label[data-workflow=meeting] { background: var(--amber-soft); color: #704708; }
+.run-section { margin-top: 15px; }
+.run-section > h3 { color: var(--muted); font-size: .85rem; margin-bottom: 5px; }
+.run-section h4 { margin: 0; font-size: .98rem; overflow-wrap: anywhere; }
+.draft-editor { margin: 12px 0; }
+.draft-section, .original-draft { margin: 9px 0; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+.draft-section > summary { cursor: pointer; font-weight: 650; }
+.draft-section label { display: grid; gap: 4px; margin: 10px 0; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 14px; align-items: start; margin-top: 17px; }
 .workspace-grid:has(> #review-workspace[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .workspace-grid:has(> #review-workspace[hidden]) #project-record-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }

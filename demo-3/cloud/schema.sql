@@ -139,6 +139,13 @@ CREATE TABLE IF NOT EXISTS client_runs (
 );
 CREATE INDEX IF NOT EXISTS client_runs_user ON client_runs(user_id);
 CREATE INDEX IF NOT EXISTS client_runs_project ON client_runs(project_id,shared);
+CREATE TABLE IF NOT EXISTS client_draft_edits (
+  job_id TEXT PRIMARY KEY REFERENCES client_runs(job_id),
+  version INTEGER NOT NULL,
+  edits_json TEXT NOT NULL,
+  editor_id TEXT NOT NULL REFERENCES client_users(id),
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS client_boards (
   user_id TEXT NOT NULL REFERENCES client_users(id),
   shareable INTEGER NOT NULL CHECK(shareable IN (0,1)),

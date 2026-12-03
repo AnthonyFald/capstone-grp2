@@ -2,6 +2,7 @@ import {extractFile, extractedDocument} from '../document-extract.mjs';
 import {DAILY_REPORT_TEXT_LIMIT, dailyReportFromDocument} from './daily-import.mjs';
 import {localDate} from '../board-model.mjs';
 import {derivePasswordProof} from './auth.mjs';
+import {draftFields} from './draft-fields.mjs';
 
 const $ = id => document.getElementById(id);
 const apiRoot = '/api/capstone/v1/client';
@@ -223,8 +224,6 @@ $('signout').addEventListener('click', async () => {
 const roleNames = {gc:'General contractor', sub:'Subcontractor', architect:'Architect'};
 function paintDashboard() {
   const {user, project, capabilities, runner, runs, board, sharedBoard, guidance, projectRecords} = state.dashboard;
-  const isGc = user.role === 'gc';
-  const canSeeShared = capabilities?.sharedReviews === undefined ? isGc : capabilities.sharedReviews !== 'none';
   const canSubmit = capabilities?.submit !== false;
   $('project-role').textContent = [user.roleLabel || roleNames[user.role], user.trade].filter(Boolean).join(' · ');
   $('project-heading').textContent = project.name;
@@ -256,13 +255,13 @@ function paintDashboard() {
     metric(arr(runs).filter(run => run.status === 'completed' && run.canReview).length, 'Ready for review'),
     metric(arr(runs).filter(run => run.reviewed).length, 'Reviewed')
   );
-  $('runs-scope').textContent = canSeeShared ? 'Reviews you submit or receive from your team.' : 'Reviews you’ve submitted.';
+  $('runs-scope').textContent = 'Track processing here. Open a completed review to check its draft and sources.';
   for (const [records, section, list] of [[board, 'project-board', 'board-list'], [sharedBoard, 'shared-board', 'shared-board-list']]) {
     const tasks = arr(records?.tasks);
     $(section).hidden = !tasks.length;
     $(list).replaceChildren(...tasks.map(task => {
       const item = element('li');
-      item.append(element('strong', task.title), element('span', [task.type === 'group' ? 'Task group' : (task.status === 'resolved' ? 'Reviewed answer' : 'Open task'), task.requirement].filter(Boolean).join(' · ')));
+      item.append(workflowLabel('rfi'),element('strong', task.title), element('span', [task.type === 'group' ? 'Task group' : (task.status === 'resolved' ? 'Reviewed answer' : 'Open task'), task.requirement].filter(Boolean).join(' · ')));
       return item;
     }));
   }
@@ -351,6 +350,8 @@ function paintProjectRecords(records, capabilities) {
     for (const row of rows) {
       const info = element('div');
       const context = [row.scheduledFor && projectDate(row.scheduledFor), row.author, row.visibility === 'restricted' && 'Restricted', row.dataClassification === 'synthetic' && 'Sample record'];
+      const prefix = row.kind === 'document' && /^(RFI|DR|MT)-\d+\b/i.exec(row.title);
+      if (prefix) info.append(workflowLabel({RFI:'rfi',DR:'daily',MT:'meeting'}[prefix[1].toUpperCase()]));
       info.append(element('strong', row.title), element('span', context.filter(Boolean).join(' · ')));
       const item = element('li', null, 'run-row');
       const open = button('Open', () => openProjectRecord(row.id), 'button-quiet');
@@ -532,17 +533,31 @@ function paintRuns() {
     $('runs').replaceChildren(empty);
     return;
   }
-  $('runs').replaceChildren(...runs.map(run => {
+  const sections = new Map();
+  for (const run of runs) {
+    const sectionTitle = active(run.status) ? 'Processing queue' : run.status === 'completed' ? 'Completed reviews' : 'Other submissions';
+    if (!sections.has(sectionTitle)) {
+      const section = element('section', null, 'run-section');
+      section.append(element('h3',sectionTitle));
+      sections.set(sectionTitle,section);
+    }
     const row = element('article', null, 'run-row');
     const heading = element('div');
     const scope = run.shared ? 'Shared with GC reviewers' : 'Private';
     const submitter = typeof run.submittedBy === 'string' ? run.submittedBy : run.submittedBy?.name;
-    heading.append(element('h3', run.title), element('p', [kinds[run.kind]?.label, submitter, scope, shortDate(run.createdAt)].filter(Boolean).join(' · ')));
+    heading.append(workflowLabel(run.kind),element('h4', run.title), element('p', [submitter, scope, shortDate(run.createdAt)].filter(Boolean).join(' · ')));
     const controls = element('div', null, 'actions');
-    controls.append(badge(run.reviewed && !run.canReview ? 'Reviewed' : statuses[run.status] || 'Pending', run.status), button('Open', () => openRun(run.id), 'button-quiet'));
+    const label = run.status === 'completed' ? (run.reviewed && !run.canReview ? 'View review' : 'Open draft') : 'View status';
+    controls.append(badge(run.reviewed && !run.canReview ? 'Reviewed' : statuses[run.status] || 'Pending', run.status), button(label, () => openRun(run.id), 'button-quiet'));
     row.append(heading, controls);
-    return row;
-  }));
+    sections.get(sectionTitle).append(row);
+  }
+  $('runs').replaceChildren(...['Processing queue','Completed reviews','Other submissions'].map(title => sections.get(title)).filter(Boolean));
+}
+function workflowLabel(kind) {
+  const label = element('span', kinds[kind]?.label || 'Review', 'workflow-label');
+  label.dataset.workflow = kind;
+  return label;
 }
 $('run-filter').addEventListener('change', paintRuns);
 $('refresh').addEventListener('click', () => refreshDashboard());
@@ -877,6 +892,79 @@ function renderOutput(run) {
   }
   return container;
 }
+function draftEditor(data) {
+  const {run} = data;
+  const form = element('form', null, 'draft-editor');
+  const originals = draftFields(run.kind,run.originalResult || run.result);
+  const items = run.kind === 'daily' ? run.result.findings : run.result.items;
+  const fields = originals.map(field => ({
+    ...field, value: (field.index === -1 ? run.result : items[field.index])[field.key] ?? ''
+  }));
+  const cards = [...renderOutput(run).querySelectorAll('.result-item')];
+  const inputs = [];
+  const sections = new Map();
+  form.append(element('h3','Edit draft'),element('p','Revise the wording, then save your changes before recording a review decision.', 'field-help'));
+  for (const field of fields) {
+    const {index,key,label,value,limit} = field;
+    if (!sections.has(index)) {
+      const section = element('details', null, 'draft-section');
+      const title = cards[index]?.querySelector('h3')?.textContent || 'Draft item';
+      section.append(element('summary', index === -1 ? 'Summary' : (index+1) + '. ' + title));
+      section.open = index === 0 || (index === -1 && !cards.length);
+      const source = cards[index]?.querySelector('.sources');
+      if (source) section.append(source);
+      sections.set(index,section);
+      form.append(section);
+    }
+    const wrap = element('label',label);
+    const input = element(field.choices ? 'select' : limit<=300 ? 'input' : 'textarea');
+    if (field.choices) {
+      for (const [key,label] of Object.entries(field.choices)) input.add(new Option(label,key));
+    }
+    input.value = value;
+    if (input.tagName==='TEXTAREA') input.rows = 3;
+    input.maxLength = Math.max(limit,value.length);
+    wrap.append(input);
+    sections.get(index).append(wrap);
+    inputs.push(input);
+  }
+  const error = element('p', null, 'form-error');
+  error.role = 'alert';
+  error.hidden = true;
+  const actions = element('div',null,'result-actions');
+  const save = element('button','Save revisions','button button-primary');
+  save.type = 'submit';
+  actions.append(save,button('Cancel edits',()=>renderRun(data)));
+  form.append(error,actions);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    formError(form);
+    const edits = [];
+    for (const [i, field] of fields.entries()) {
+      const value = inputs[i].value.trim();
+      if (value===originals[i].value) continue;
+      if ((!value && field.required) || value.length>field.limit) {
+        sections.get(field.index).open = true;
+        inputs[i].focus();
+        formError(form,'Check the wording in '+field.label+'.');
+        return;
+      }
+      edits.push({index:field.index,key:field.key,value});
+    }
+    busy(form,true);
+    const requestId = state.detailRequest;
+    try {
+      await api('/runs/'+encodeURIComponent(run.id)+'/draft',{version:run.draftVersion,edits});
+      await refreshDashboard({quiet:true});
+      if (requestId===state.detailRequest && $('result-dialog').open) await openRun(run.id);
+      notice('Draft saved.');
+    } catch (failure) {
+      formError(form,failure.message);
+    } finally { busy(form,false); }
+  });
+  return form;
+}
+
 function reviewForm(run) {
   const form = element('form', null, 'review-form');
   form.append(element('h3', 'Review this draft'));
@@ -911,7 +999,7 @@ function reviewForm(run) {
     busy(form, true);
     const values = new FormData(form);
     try {
-      await api(`/runs/${encodeURIComponent(run.id)}/review`, {decision:values.get('decision'),notes:String(values.get('notes')).trim()});
+      await api(`/runs/${encodeURIComponent(run.id)}/review`, {decision:values.get('decision'),notes:String(values.get('notes')).trim(),version:run.draftVersion});
       await refreshDashboard({quiet:true});
       if ($('result-dialog').open) await openRun(run.id);
       notice('Review saved.');
@@ -971,7 +1059,8 @@ function guidanceForm(run) {
   });
   return section;
 }
-function renderRun({run, review}) {
+function renderRun(data, editing = false) {
+  const {run,review} = data;
   $('result-heading').textContent = run.title;
   $('result-kicker').textContent = kinds[run.kind]?.label.toUpperCase() || 'RUN RESULTS';
   const root = $('result-body');
@@ -982,7 +1071,20 @@ function renderRun({run, review}) {
     root.append(element('p', 'Saved guidance selected' + version, 'field-help'));
     addEvidence(root, 'Read guidance selected for this run', arr(run.guidance).map(instruction => instruction.text).filter(Boolean));
   }
-  if (run.result) root.append(renderOutput(run));
+  if (run.result) {
+    if (run.draftVersion) root.append(element('p','Revision '+run.draftVersion+' · '+run.editedBy,'field-help'));
+    if (editing) {
+      root.append(draftEditor(data));
+    } else {
+      if (run.canEdit) root.append(button('Edit draft',()=>renderRun(data,true),'button-primary'));
+      root.append(renderOutput(run));
+    }
+    if (run.draftVersion || editing) {
+      const original = element('details',null,'sources original-draft');
+      original.append(element('summary','View original AI draft'),renderOutput({...run,result:run.originalResult || run.result}));
+      root.append(original);
+    }
+  }
   else if (run.error) root.append(element('p', run.error, 'result-summary'));
   else root.append(element('p', run.stage || (run.status === 'queued' ? 'Waiting for processing.' : 'Processing the submitted records.'), 'result-summary'));
   appendSheetReferences(root, JSON.stringify(run.payload));
@@ -1010,7 +1112,7 @@ function renderRun({run, review}) {
     if (review.applied) receipt.append(element('p', 'Saved to reviewed work.', 'field-help'));
     root.append(receipt);
   }
-  if (run.canReview && run.status === 'completed') root.append(reviewForm(run));
+  if (!editing && run.canReview && run.status === 'completed') root.append(reviewForm(run));
   if (run.canPublishGuidance) root.append(guidanceForm(run));
 }
 async function openRun(id) {

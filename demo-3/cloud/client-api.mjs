@@ -1,6 +1,7 @@
 import {applyConsolidation, combinedDocuments, emptyBoard, validateBoardCapacity} from './consolidation.mjs';
 import {publicBoard, readFrozenBoard} from './board-api.mjs';
 import {saveDrawing, openDrawing} from './drawings.mjs';
+import {draftFields, applyDraftEdits} from '../public/client/draft-fields.mjs';
 
 export const CLIENT_PREFIX = '/client';
 export class ClientError extends Error {
@@ -224,7 +225,8 @@ function runView(row, user) {
     id:row.id,title:row.title,kind:row.kind,status:row.status,stage:row.stage,
     createdAt:row.created_at,completedAt:row.completed_at,
     shared:!!row.shared,owner,submittedBy:row.submitted_by,
-    reviewed:!!row.review_id,timings:parse(row.timings_json),
+    reviewed:!!row.review_id && (!row.draft_at || row.review_at>=row.draft_at),timings:parse(row.timings_json),
+    draftVersion:row.draft_version || 0,
     canReview:reviewDecisions.length>0,reviewDecisions,
     canShare:owner&&!!row.shareable&&share,
     canPublishGuidance:owner&&accept&&row.kind==='rfi'&&row.status==='completed'&&!!row.own_review&&!row.saved_guidance,
@@ -241,11 +243,29 @@ function reviewView(row) {
 }
 
 const runFields = 'j.id,j.title,j.kind,j.status,j.stage,j.created_at,j.completed_at,j.timings_json,j.lesson_release_id,j.lesson_version,cr.user_id,cr.project_id,cr.shared,cr.shareable,u.name AS submitted_by,e.id AS review_id,e.metrics_json,e.decision AS review_decision,e.notes AS review_notes,e.created_at AS review_at,e.applied AS review_applied,EXISTS(SELECT 1 FROM client_guidance g WHERE g.source_job_id=j.id) AS saved_guidance';
-const ownReview = 'EXISTS(SELECT 1 FROM client_evaluations WHERE job_id=j.id AND reviewer_id=?) AS own_review';
-const runTables = 'FROM client_runs cr JOIN jobs j ON j.id=cr.job_id JOIN client_users u ON u.id=cr.user_id ' + latestEvaluation;
+const ownReview = "COALESCE(d.version,0) AS draft_version,d.updated_at AS draft_at,EXISTS(SELECT 1 FROM client_evaluations WHERE job_id=j.id AND reviewer_id=? AND (decision='accept' OR d.updated_at IS NULL OR created_at>=d.updated_at)) AS own_review";
+const runTables = 'FROM client_runs cr JOIN jobs j ON j.id=cr.job_id JOIN client_users u ON u.id=cr.user_id LEFT JOIN client_draft_edits d ON d.job_id=j.id ' + latestEvaluation;
+
+// Existing Field Office databases predate draft revisions. Retry only the two
+// read-only queries that can be the first access after a deployment.
+async function readWithDrafts(db, read) {
+  try {
+    return await read();
+  } catch (error) {
+    if (!/no such table: (?:main\.)?client_draft_edits\b/i.test(String(error))) throw error;
+    await db.prepare(`CREATE TABLE IF NOT EXISTS client_draft_edits (
+  job_id TEXT PRIMARY KEY REFERENCES client_runs(job_id),
+  version INTEGER NOT NULL,
+  edits_json TEXT NOT NULL,
+  editor_id TEXT NOT NULL REFERENCES client_users(id),
+  updated_at TEXT NOT NULL
+)`).run();
+    return read();
+  }
+}
 
 async function getRun(db, user, runId) {
-  const row = await db.prepare('SELECT '+runFields+','+ownReview+',j.payload_json,j.result_json,j.provenance_json,j.lesson_snapshot_json '+runTables+' WHERE j.id=? AND '+access).bind(user.id,runId,...accessParams(user)).first();
+  const row = await readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+",d.edits_json,(SELECT name FROM client_users WHERE id=d.editor_id) AS editor_name,EXISTS(SELECT 1 FROM client_evaluations WHERE job_id=j.id AND decision='accept') AS accepted,j.payload_json,j.result_json,j.provenance_json,j.lesson_snapshot_json "+runTables+' WHERE j.id=? AND '+access).bind(user.id,runId,...accessParams(user)).first());
   if (!row) fail(404,'not_found','This run is unavailable.');
   return row;
 }
@@ -374,7 +394,7 @@ async function addProjectRecord(request, db, user, tools) {
 }
 
 async function dashboard(db, user, reply) {
-  const result = await db.prepare('SELECT '+runFields+','+ownReview+' '+runTables+' WHERE '+access+' ORDER BY j.created_at DESC,j.id DESC LIMIT 40').bind(user.id,...accessParams(user)).all();
+  const result = await readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+' '+runTables+' WHERE '+access+' ORDER BY j.created_at DESC,j.id DESC LIMIT 40').bind(user.id,...accessParams(user)).all());
   const rows = result.results || [];
   const last = await db.prepare("SELECT MAX(last_seen_at) AS last_seen_at FROM principals WHERE role='runner' AND revoked_at IS NULL").first();
   const lastSeenAt = last?.last_seen_at || null;
@@ -442,6 +462,38 @@ async function shareRun(request, db, user, runId, tools) {
   return tools.reply({run:runView(await getRun(db,user,runId),user)});
 }
 
+const currentDraftVersion = 'COALESCE((SELECT version FROM client_draft_edits WHERE job_id=?),0)=?';
+
+async function saveDraft(request, db, user, runId, tools) {
+  const row = await getRun(db,user,runId);
+  if (!capabilitiesFor(user).respond) fail(403,'forbidden','Your role cannot edit drafts.');
+  if (row.status!=='completed' || row.accepted) fail(409,'draft_closed','Only completed, unaccepted drafts can be edited.');
+  const body = await tools.body(request);
+  const options = new Map(draftFields(row.kind,parse(row.result_json)).map(field=>[field.index+'/'+field.key,field]));
+  if (!Array.isArray(body.edits) || body.edits.length>options.size || json(body.edits).length>80000) fail(400,'invalid_edits','Choose valid draft fields.');
+  const edits = [];
+  for (const edit of body.edits) {
+    const path = edit?.index+'/'+edit?.key, field = options.get(path);
+    if (!field || edit.index!==field.index || typeof edit.value!=='string' || edit.value.includes('\0')) fail(400,'invalid_edits','Only draft wording can be edited.');
+    options.delete(path);
+    const value = edit.value.trim();
+    if (field.choices && !Object.hasOwn(field.choices,value)) fail(400,'invalid_edits','Choose a valid '+field.label+'.');
+    if (value.length>field.limit || (field.required && !value)) fail(400,'invalid_edits','Check the length of '+field.label+'.');
+    if (value!==field.value) edits.push({index:field.index,key:field.key,value});
+  }
+  edits.sort((a,b)=>a.index-b.index || a.key.localeCompare(b.key));
+  if (!Number.isSafeInteger(body.version) || body.version<0) fail(400,'invalid_version','Include the draft version.');
+  if (json(edits)===(row.edits_json || '[]')) return tools.reply({version:row.draft_version});
+  const updatedAt = new Date(Math.max(Date.now(),(Date.parse(row.review_at)||0)+1,(Date.parse(row.draft_at)||0)+1)).toISOString();
+  const saved = await db.prepare(`INSERT INTO client_draft_edits(job_id,version,edits_json,editor_id,updated_at)
+    SELECT ?,?,?,?,? FROM client_runs cr WHERE cr.job_id=? AND `+access+' AND '+currentDraftVersion+
+    " AND NOT EXISTS(SELECT 1 FROM client_evaluations WHERE job_id=? AND (decision='accept' OR created_at>=?)) "+
+    'ON CONFLICT(job_id) DO UPDATE SET version=excluded.version,edits_json=excluded.edits_json,editor_id=excluded.editor_id,updated_at=excluded.updated_at')
+    .bind(runId,body.version+1,json(edits),user.id,updatedAt,runId,...accessParams(user),runId,body.version,runId,updatedAt).run();
+  if (!saved.meta?.changes) fail(409,'draft_changed','The draft changed. Reopen it to edit the latest version.');
+  return tools.reply({version:body.version+1});
+}
+
 async function reviewRun(request, db, user, runId, tools) {
   const row = await getRun(db,user,runId), body = await tools.body(request);
   if (row.status!=='completed' || row.own_review) fail(409,'invalid_state','Review each completed result once.');
@@ -450,23 +502,24 @@ async function reviewRun(request, db, user, runId, tools) {
   if (!(body.decision==='accept' ? permissions.accept : permissions.respond)) fail(403,'forbidden','Your role cannot record this review decision.');
   const notes = body.notes ? string(body.notes,'Review note',1,3000) : '';
   const metrics = tools.validateMetrics(body.metrics);
-  const reviewId = id('client_eval'), at = now();
+  if ((body.version ?? 0)!==row.draft_version) fail(409,'draft_changed','Reopen the latest draft before reviewing it.');
+  const reviewId = id('client_eval'), at = new Date(Math.max(Date.now(),Date.parse(row.draft_at)||0)).toISOString();
   const applied = body.decision==='accept' && row.user_id===user.id && row.kind==='rfi';
   const statements = [];
-  let condition = '';
-  let conditionParams = [];
+  let condition = ' AND '+currentDraftVersion;
+  let conditionParams = [runId,row.draft_version];
   if (applied) {
     const frozen = await readFrozenBoard(db,runId);
     const before = await readClientBoard(db,user.id,row.shareable);
     if (frozen.version!==before.version) fail(409,'board_changed','Your saved project history changed. Run the batch again to accept it against the latest version.');
-    const proposal = parse(row.result_json), payload = parse(row.payload_json);
+    const proposal = applyDraftEdits(row.kind,parse(row.result_json),parse(row.edits_json,[])), payload = parse(row.payload_json);
     const decisions = proposal.items.map(item=>({itemId:item.id,action:item.action}));
     const result = applyConsolidation(before,payload,proposal,{expectedVersion:frozen.version,clientMutationId:reviewId,notes,decisions},{jobId:runId,newId:id,at});
-    statements.push(db.prepare('INSERT INTO client_boards(user_id,shareable,version,mutation_id,state_json) SELECT ?,?,?,?,? WHERE ?=0 OR EXISTS(SELECT 1 FROM client_boards WHERE user_id=? AND shareable=?) ON CONFLICT(user_id,shareable) DO UPDATE SET version=excluded.version,mutation_id=excluded.mutation_id,state_json=excluded.state_json WHERE version=?').bind(user.id,row.shareable,result.board.version,reviewId,json(result.board),before.version,user.id,row.shareable,before.version));
-    condition = ' AND EXISTS(SELECT 1 FROM client_boards WHERE user_id=? AND shareable=? AND mutation_id=?)';
-    conditionParams = [user.id,row.shareable,reviewId];
+    statements.push(db.prepare('INSERT INTO client_boards(user_id,shareable,version,mutation_id,state_json) SELECT ?,?,?,?,? WHERE (?=0 OR EXISTS(SELECT 1 FROM client_boards WHERE user_id=? AND shareable=?)) AND '+currentDraftVersion+" AND NOT EXISTS(SELECT 1 FROM client_evaluations WHERE job_id=? AND reviewer_id=? AND (decision='accept' OR created_at>=?)) ON CONFLICT(user_id,shareable) DO UPDATE SET version=excluded.version,mutation_id=excluded.mutation_id,state_json=excluded.state_json WHERE version=?").bind(user.id,row.shareable,result.board.version,reviewId,json(result.board),before.version,user.id,row.shareable,runId,row.draft_version,runId,user.id,row.draft_at || '',before.version));
+    condition += ' AND EXISTS(SELECT 1 FROM client_boards WHERE user_id=? AND shareable=? AND mutation_id=?)';
+    conditionParams.push(user.id,row.shareable,reviewId);
   }
-  statements.push(db.prepare('INSERT INTO client_evaluations(id,job_id,reviewer_id,decision,notes,metrics_json,created_at,applied) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM client_runs cr WHERE cr.job_id=? AND '+access+')'+condition).bind(reviewId,runId,user.id,body.decision,notes,json(metrics),at,applied?1:0,runId,...accessParams(user),...conditionParams));
+  statements.push(db.prepare('INSERT INTO client_evaluations(id,job_id,reviewer_id,decision,notes,metrics_json,created_at,applied) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM client_runs cr WHERE cr.job_id=? AND '+access+')'+condition+" ON CONFLICT(job_id,reviewer_id) DO UPDATE SET decision=excluded.decision,notes=excluded.notes,metrics_json=excluded.metrics_json,created_at=excluded.created_at,applied=excluded.applied WHERE client_evaluations.decision='revise' AND client_evaluations.created_at<?").bind(reviewId,runId,user.id,body.decision,notes,json(metrics),at,applied?1:0,runId,...accessParams(user),...conditionParams,row.draft_at || ''));
   let results;
   try { results = await db.batch(statements); }
   catch (error) {
@@ -509,7 +562,7 @@ export async function handleClient(request, env, route, tools) {
   if (method==='GET' && recordMatch) return readProjectRecord(db,user,recordMatch[1],tools.reply);
   const guidanceMatch = name.match(/^\/guidance\/(guidance_[A-Za-z0-9-]+)\/archive$/);
   if (method==='POST' && guidanceMatch) return archiveGuidance(db,user,guidanceMatch[1],tools.reply);
-  const match = name.match(/^\/runs\/(job_[A-Za-z0-9-]+)(?:\/(review|share|guidance))?$/);
+  const match = name.match(/^\/runs\/(job_[A-Za-z0-9-]+)(?:\/(review|share|guidance|draft))?$/);
   if (match) {
     const [,runId,action] = match;
     if (method==='GET' && !action) {
@@ -517,10 +570,13 @@ export async function handleClient(request, env, route, tools) {
       const recorded = parse(row.provenance_json,{});
       const provenance = Object.fromEntries(['model','modelDigest','backend','policy','engineVersion','jobInputSha256'].filter(key=>typeof recorded[key]==='string').map(key=>[key,recorded[key]]));
       const guidance = row.user_id===user.id ? parse(row.lesson_snapshot_json,[]).map(lesson=>({id:lesson.id,text:lesson.text,version:lesson.version,createdAt:lesson.approvedAt})) : [];
-      return tools.reply({run:{...runView(row,user),payload:parse(row.payload_json),result:parse(row.result_json),provenance,guidance},review:reviewView(row)});
+      const original = parse(row.result_json);
+      const result = row.draft_version ? applyDraftEdits(row.kind,original,parse(row.edits_json)) : original;
+      return tools.reply({run:{...runView(row,user),payload:parse(row.payload_json),result,originalResult:row.draft_version ? original : null,canEdit:row.status==='completed' && !!original && !row.accepted && capabilitiesFor(user).respond,editedBy:row.editor_name,provenance,guidance},review:reviewView(row)});
     }
     if (method==='POST' && action==='share') return shareRun(request,db,user,runId,tools);
     if (method==='POST' && action==='review') return reviewRun(request,db,user,runId,tools);
+    if (method==='POST' && action==='draft') return saveDraft(request,db,user,runId,tools);
     if (method==='POST' && action==='guidance') return publishGuidance(request,db,user,runId,tools);
   }
   fail(404,'not_found','Client endpoint not found.');

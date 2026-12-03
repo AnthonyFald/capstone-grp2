@@ -86,6 +86,45 @@ function consolidation(claim) {
   };
 }
 
+test('an existing project opens after the draft editor deployment', async t => {
+  const s = setup(t);
+  const user = await signup(s,'existing-project','gc');
+  s.db.exec('DROP TABLE client_draft_edits');
+  assertStatus(await s.client('/dashboard',{cookie:user.cookie}),200);
+  assert.equal((await s.db.prepare('SELECT count(*) AS edits FROM client_draft_edits').first()).edits,0);
+});
+
+test('a returned draft can be edited, reopened and accepted onto the board without changing its model evidence',async t=>{
+  const s = setup(t);
+  const {cookie} = await signup(s,'editor','gc');
+  const outsider = await signup(s,'outsider','gc');
+  const token = await runner(s);
+  const {run} = assertStatus(await s.client('/runs',{cookie,body:rfi('Edit1','Confirm the opening dimension.')}),201).data;
+  const path = '/runs/'+run.id;
+  const edit = {version:0,edits:[{index:0,key:'title',value:'Confirm the east opening'}]};
+  const post = (route,body)=>s.client(path+route,{cookie,body});
+  assertStatus(await post('/draft',edit),409);
+  const claim = assertStatus(await s.call('/runner/claim',{token,body:{capabilities:['rfi']}}),200).data;
+  const original = consolidation(claim);
+  await complete(s,token,claim,original);
+  assertStatus(await post('/review',{decision:'revise',notes:'Name the opening.'}),201);
+  assertStatus(await s.client(path+'/draft',{cookie:outsider.cookie,body:edit}),404);
+  assertStatus(await post('/draft',{version:0,edits:[{index:0,key:'sourceQuote',value:'Other evidence.'}]}),400);
+  assertStatus(await post('/draft',edit),200);
+  assertStatus(await post('/draft',edit),200);
+  assertStatus(await post('/draft',{version:0,edits:[]}),409);
+  assertStatus(await post('/review',{version:0,decision:'accept'}),409);
+  const updated = assertStatus(await s.client(path,{cookie}),200).data.run;
+  assert.equal(updated.canReview,true);
+  assert.equal(updated.result.items[0].title,edit.edits[0].value);
+  assert.equal(updated.originalResult.items[0].title,original.items[0].title);
+  assert.equal(updated.result.items[0].sourceQuote,original.items[0].sourceQuote);
+  assertStatus(await post('/review',{version:1,decision:'accept',notes:'Verified.'}),201);
+  const dashboard = assertStatus(await s.client('/dashboard',{cookie}),200).data;
+  assert.equal(dashboard.board.tasks[0].title,edit.edits[0].value);
+  assertStatus(await post('/draft',{version:1,edits:[]}),409);
+});
+
 test('client signup and sessions are independent of legacy access; invites bind project, email and role',async t=>{
   const s = setup(t);
   const gc = await signup(s,'gc');

@@ -80,19 +80,19 @@
       <section id="start-workflows" class="workflow-section workspace-workflows" aria-labelledby="start-heading">
         <h2 id="start-heading">New review</h2>
         <div class="workflow-grid">
-          <button type="button" class="workflow-card workflow-launch" data-workflow="rfi"><span class="tool-icon request" aria-hidden="true"></span><span><strong>RFI coordination</strong><small>Add requests and references</small></span><span class="launch-arrow" aria-hidden="true">→</span></button>
-          <button type="button" class="workflow-card workflow-launch" data-workflow="daily"><span class="tool-icon report" aria-hidden="true"></span><span><strong>Daily reports</strong><small>Import field reports</small></span><span class="launch-arrow" aria-hidden="true">→</span></button>
-          <button type="button" class="workflow-card workflow-launch" data-workflow="meeting"><span class="tool-icon meeting" aria-hidden="true"></span><span><strong>Meeting notes</strong><small>Add a meeting transcript</small></span><span class="launch-arrow" aria-hidden="true">→</span></button>
+          <button type="button" class="workflow-card workflow-launch" data-workflow="rfi"><span class="tool-icon request" aria-hidden="true"></span><span><strong>RFI coordination</strong><small>Check a request against its references</small></span><span class="launch-plus" aria-hidden="true">+</span></button>
+          <button type="button" class="workflow-card workflow-launch" data-workflow="daily"><span class="tool-icon report" aria-hidden="true"></span><span><strong>Daily reports</strong><small>Compare field updates across dates</small></span><span class="launch-plus" aria-hidden="true">+</span></button>
+          <button type="button" class="workflow-card workflow-launch" data-workflow="meeting"><span class="tool-icon meeting" aria-hidden="true"></span><span><strong>Meeting notes</strong><small>Turn a transcript into decisions and actions</small></span><span class="launch-plus" aria-hidden="true">+</span></button>
         </div>
       </section>
       <div class="workspace-grid">
         <section class="panel run-panel" id="review-workspace" aria-labelledby="runs-heading" tabindex="-1">
-          <div class="section-title"><div><h2 id="runs-heading">Review queue</h2><p id="runs-scope"></p></div><div id="run-filter-field" hidden><label for="run-filter" class="sr-only">Filter reviews</label><select id="run-filter"><option value="all">All reviews</option><option value="pending">In progress</option><option value="complete">Completed</option></select></div></div>
+          <div class="section-title"><div><h2 id="runs-heading">Reviews</h2><p id="runs-scope"></p></div><div id="run-filter-field" hidden><label for="run-filter" class="sr-only">Filter reviews</label><select id="run-filter"><option value="all">All reviews</option><option value="pending">In progress</option><option value="complete">Completed</option></select></div></div>
           <div class="metrics-grid" id="workspace-metrics"></div>
           <div id="runs"></div>
         </section>
         <section id="project-records" class="panel library-panel" aria-labelledby="project-records-heading" tabindex="-1">
-          <div class="section-title"><div><h2 id="project-records-heading">Project library</h2><p id="library-count" role="status"></p></div><button type="button" class="button button-secondary" id="add-project-record" hidden>Add record</button></div>
+          <div class="section-title"><div><h2 id="project-records-heading">Project library</h2><p>Find source documents, follow-up tasks, and project deadlines. Use New review to send records for processing.</p><p id="library-count" role="status"></p></div><button type="button" class="button button-secondary" id="add-project-record" hidden>Add record</button></div>
           <div class="library-filters">
             <input type="search" id="library-search" aria-label="Search record titles" placeholder="Search titles or record IDs">
             <select id="library-kind" aria-label="Filter by record type">
