@@ -17,6 +17,7 @@
       <a id="workspace-link" href="#workspace" hidden>Overview</a>
       <button type="button" data-jump="review-workspace">Reviews</button>
       <button type="button" data-jump="project-records">Project library</button>
+      <button type="button" data-jump="drawing-library">Floor plans</button>
     </nav>
     <div class="header-actions"><a id="header-signin" class="button button-quiet" href="#signin">Sign in</a><button type="button" id="signout" class="button button-quiet" hidden>Sign out</button></div>
   </header>
@@ -73,7 +74,7 @@
     <section id="workspace" class="workspace view" aria-labelledby="project-heading" hidden>
       <div class="project-header">
         <div><p id="project-role" class="kicker"></p><h1 id="project-heading"></h1><p id="workspace-intro" class="lead"></p></div>
-        <div class="actions"><button type="button" class="button button-secondary" id="refresh">Refresh</button><button type="button" class="button button-primary" id="invite-button" hidden>Invite teammate</button></div>
+        <div class="actions"><button type="button" class="button button-secondary" id="rename-project" hidden>Rename project</button><button type="button" class="button button-secondary" id="refresh">Refresh</button><button type="button" class="button button-primary" id="invite-button" hidden>Invite teammate</button></div>
       </div>
       <div class="status-line" role="status"><span id="runner-status" class="badge"></span><span id="runner-note"></span></div>
       <section id="start-workflows" class="workflow-section workspace-workflows" aria-labelledby="start-heading">
@@ -95,6 +96,12 @@
           <div id="project-record-groups"></div>
         </section>
       </div>
+      <section id="drawing-library" class="panel project-board" aria-labelledby="drawing-heading" tabindex="-1">
+        <div class="section-title"><div><h2 id="drawing-heading">Floor plans</h2><p>Original PDFs for project reference. Open a sheet to inspect its markups.</p></div>
+          <label id="drawing-upload" class="button button-secondary file-button" hidden>Upload drawings<input id="drawing-files" type="file" accept=".pdf,application/pdf" multiple></label></div>
+        <p class="field-help" id="drawing-status" role="status"></p>
+        <ul class="board-list" id="drawing-list"></ul>
+      </section>
       <section id="project-board" class="panel project-board" aria-labelledby="board-heading" hidden>
         <div class="section-title"><div><h2 id="board-heading">Reviewed work</h2><p>Tasks retained in your workspace after review.</p></div></div>
         <ul id="board-list" class="board-list"></ul>

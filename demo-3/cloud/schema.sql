@@ -165,3 +165,14 @@ CREATE TABLE IF NOT EXISTS client_guidance (
   UNIQUE(user_id,shareable,version)
 );
 CREATE INDEX IF NOT EXISTS client_guidance_active ON client_guidance(user_id,shareable,archived_at,version);
+
+CREATE TABLE IF NOT EXISTS client_drawings (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES client_projects(id),
+  author_id TEXT NOT NULL REFERENCES client_users(id), filename TEXT NOT NULL,
+  size INTEGER NOT NULL, sha256 TEXT NOT NULL, created_at TEXT NOT NULL,
+  UNIQUE(project_id,sha256)
+);
+CREATE TABLE IF NOT EXISTS client_drawing_chunks (
+  drawing_id TEXT NOT NULL REFERENCES client_drawings(id), position INTEGER NOT NULL,
+  content TEXT NOT NULL, PRIMARY KEY(drawing_id,position)
+);

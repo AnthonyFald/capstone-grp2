@@ -277,3 +277,8 @@ dialog::backdrop { background: #351e3463; backdrop-filter: blur(4px); }
   .run-row .actions { justify-content: flex-start; }
   .run-row { align-items: flex-start; flex-wrap: wrap; }
 }
+
+/* Keep the review queue and drawing register within reach on a populated project. */
+#project-record-groups { max-height: 32rem; overflow-y: auto; }
+#drawing-list a { overflow-wrap: anywhere; }
+#drawing-status:empty { display: none; }

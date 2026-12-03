@@ -357,3 +357,35 @@ test('reviewed guidance is opt-in, frozen for retries, and isolated by submitter
   assert.deepEqual(gcShared.guidance,[]);
   assertStatus(await queue({kind:'meeting',title:'Meeting notes',payload:{transcript:'Maya: Confirm the handoff on Friday afternoon.'},clientRequestId:'other-workflow',dataClassification:'synthetic',useGuidance:true}),400);
 });
+
+test('architect drawings preserve original PDF bytes, deduplicate uploads and stay inside their project', async t => {
+  const s = setup(t);
+  const manager = await signup(s,'sheet-manager','gc');
+  const architect = await inviteTeammate(s,manager,'sheet-architect','architect','architect_designer');
+  const field = await inviteTeammate(s,manager,'sheet-field','gc','gc_employee');
+  const outsider = await signup(s,'other-project','gc');
+  const filename = 'A2.12_ LEVEL 1 FLOOR PLAN - BLDG B Rev.39.pdf';
+  const bytes = new Uint8Array(240000);
+  bytes.set(new TextEncoder().encode('%PDF-1.7\n'));
+  bytes.set([0,255,181,127], 98000);
+  const upload = (cookie, data) => handle(new Request('https://capstone.example'+PREFIX+'/client/drawings?filename='+encodeURIComponent(filename),{
+    method:'POST',headers:{Cookie:cookie,'Content-Type':'application/pdf'},body:data
+  }),s.env);
+  assert.equal((await upload(field.cookie,bytes)).status,403);
+  assert.equal((await upload(architect.cookie,'Not a drawing')).status,400);
+  const first = await upload(architect.cookie,bytes);
+  assert.equal(first.status,201);
+  const {id} = await first.json();
+  assert.deepEqual(await (await upload(manager.cookie,bytes)).json(),{id,existing:true});
+  const list = await s.client('/dashboard',{cookie:field.cookie});
+  assert.deepEqual(list.data.drawings,[{id,filename,size:bytes.length}]);
+  const get = cookie => handle(new Request('https://capstone.example'+PREFIX+'/client/drawings/'+id,{headers:{Cookie:cookie}}),s.env);
+  const pdf = await get(field.cookie);
+  assert.equal(pdf.headers.get('Content-Type'),'application/pdf');
+  assert.deepEqual(new Uint8Array(await pdf.arrayBuffer()),bytes);
+  assert.equal((await get(outsider.cookie)).status,404);
+  assert.equal((await get('')).status,401);
+  assert.equal((await s.client('/project-name',{cookie:architect.cookie,body:{name:'Evergreen'}})).status,403);
+  assert.equal((await s.client('/project-name',{cookie:manager.cookie,body:{name:'Evergreen'}})).status,200);
+  assert.equal((await s.client('/dashboard',{cookie:field.cookie})).data.project.name,'Evergreen');
+});

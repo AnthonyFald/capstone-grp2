@@ -226,6 +226,16 @@ function paintDashboard() {
   const canSubmit = capabilities?.submit !== false;
   $('project-role').textContent = [user.roleLabel || roleNames[user.role], user.trade].filter(Boolean).join(' · ');
   $('project-heading').textContent = project.name;
+  $('rename-project').hidden = !capabilities?.invite;
+  $('drawing-upload').hidden = !(capabilities?.invite || user.role === 'architect');
+  const drawings = arr(state.dashboard.drawings);
+  $('drawing-list').replaceChildren(...drawings.map(drawing => {
+    const item = element('li', null, 'run-row');
+    const link = drawingLink(drawing);
+    item.append(link, element('span', (drawing.size / 1048576).toFixed(1) + ' MB', 'field-help'));
+    return item;
+  }));
+  if (!drawings.length) $('drawing-list').append(element('li','No drawings uploaded yet.'));
   $('workspace-intro').textContent = user.name;
   $('invite-button').hidden = !capabilities?.invite;
   $('start-workflows').hidden = !canSubmit;
@@ -261,6 +271,62 @@ function paintDashboard() {
 }
 
 const recordTypes = {document:'Construction documents', task:'Tasks', milestone:'Schedule milestones'};
+function drawingLink(drawing) {
+  const link = element('a', drawing.filename);
+  link.href = apiRoot + '/drawings/' + encodeURIComponent(drawing.id);
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
+
+function appendSheetReferences(root, text) {
+  const sheetNumbers = new Set(String(text).toUpperCase().match(/\b[A-Z]{1,3}\d*[.-]\d+(?:\.\d+)?\b/g));
+  const matches = arr(state.dashboard?.drawings).filter(drawing => {
+    const sheet = drawing.filename.toUpperCase().match(/^[A-Z]{1,3}\d*[.-]\d+(?:\.\d+)?/);
+    return sheet && sheetNumbers.has(sheet[0]);
+  });
+  if (!matches.length) return;
+  const list = element('ul','', 'board-list');
+  for (const drawing of matches) {
+    const item = element('li');
+    item.append(drawingLink(drawing));
+    list.append(item);
+  }
+  root.append(element('h3','Referenced floor plans'),list);
+}
+
+$('rename-project').addEventListener('click', async () => {
+  const name = window.prompt('Project name', state.dashboard.project.name)?.trim();
+  if (!name || name === state.dashboard.project.name) return;
+  try {
+    await api('/project-name', {name});
+    await refreshDashboard();
+  } catch (error) { notice(error.message); }
+});
+
+$('drawing-files').addEventListener('change', async event => {
+  const input = event.target, files = Array.from(input.files);
+  const status = $('drawing-status'), errors = [];
+  let added = 0, existing = 0;
+  input.disabled = true;
+  try {
+    for (const file of files) {
+      status.textContent = 'Uploading ' + file.name;
+      try {
+        if (file.size > 5 * 1024 * 1024) throw Error('Maximum file size is 5 MB.');
+        const response = await fetch(apiRoot + '/drawings?filename=' + encodeURIComponent(file.name), {
+          method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/pdf'}, body:file
+        });
+        const data = await response.json();
+        if (!response.ok) throw Error(data.error?.message || 'Upload failed.');
+        if (data.existing) existing++;
+        else added++;
+      } catch (error) { errors.push(file.name + ' (' + error.message + ')'); }
+    }
+    await refreshDashboard({quiet:true});
+    status.textContent = [added + ' uploaded.', existing && existing + ' already saved.', ...errors].filter(Boolean).join(' ');
+  } finally { input.disabled = false; input.value = ''; }
+});
 function projectDate(value) {
   return new Date(value + 'T00:00:00Z').toLocaleDateString(undefined, {dateStyle:'medium', timeZone:'UTC'});
 }
@@ -301,6 +367,7 @@ async function openProjectRecord(id) {
     $('result-heading').textContent = record.title;
     const context = [record.scheduledFor && projectDate(record.scheduledFor), record.author, record.visibility === 'restricted' && 'Restricted'];
     root.replaceChildren(element('p', context.filter(Boolean).join(' · '), 'field-help'), element('p', record.details, 'result-summary'));
+      appendSheetReferences(root, record.title + ' ' + record.details);
   } catch (error) {
     if (requestId === state.detailRequest && dialog.open) root.replaceChildren(element('p', error.message, 'form-error'));
   }
@@ -900,6 +967,7 @@ function renderRun({run, review}) {
   if (run.result) root.append(renderOutput(run));
   else if (run.error) root.append(element('p', run.error, 'result-summary'));
   else root.append(element('p', run.stage || (run.status === 'queued' ? 'Waiting for processing.' : 'Processing the submitted records.'), 'result-summary'));
+  appendSheetReferences(root, JSON.stringify(run.payload));
   const controls = element('div', null, 'result-actions');
   if (active(run.status)) controls.append(button('Check status', () => openRun(run.id)));
   if (run.canShare) {

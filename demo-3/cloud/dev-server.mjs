@@ -5,7 +5,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {LocalD1} from './local-d1.mjs';
-import {handle} from './worker.mjs';
+import {handle,PREFIX} from './worker.mjs';
+import {drawingLimit} from './drawings.mjs';
 
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const appRoot=path.resolve(directory,'../..');
@@ -32,7 +33,7 @@ const server=http.createServer(async(req,res)=>{
   if(!['127.0.0.1:'+port,'localhost:'+port].includes(req.headers.host)){res.writeHead(403);res.end('Invalid host');return;}
   const requestOrigin='http://'+req.headers.host;
   if(req.headers.origin&&req.headers.origin!==requestOrigin){res.writeHead(403);res.end('Invalid origin');return;}
-  try{const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>262144){res.writeHead(413);res.end('Request too large');return;}chunks.push(chunk);}const request=new Request(requestOrigin+req.url,{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});const response=await handle(request,env);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));}catch{res.writeHead(500,{'Content-Type':'text/plain'});res.end('Local Capstone request failed');}
+  try{const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>(new URL(req.url,requestOrigin).pathname===PREFIX+'/client/drawings'?drawingLimit:262144)){res.writeHead(413);res.end('Request too large');return;}chunks.push(chunk);}const request=new Request(requestOrigin+req.url,{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Buffer.concat(chunks)}:{})});const response=await handle(request,env);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));}catch{res.writeHead(500,{'Content-Type':'text/plain'});res.end('Local Capstone request failed');}
 });
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?'Capstone local port4188 is already in use.':'Capstone local server could not start.');process.exitCode=1;db.close();});
 server.listen(port,'127.0.0.1',()=>{console.log('Capstone Demo3 local development: '+origin+'/');console.log('Local SQLite only. No Cloudflare resources or paid features are used.');console.log('Owner key is in desktop-build/demo3/.private/owner-token; it is never printed.');});

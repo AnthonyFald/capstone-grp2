@@ -1,5 +1,6 @@
 import {applyConsolidation, combinedDocuments, emptyBoard, validateBoardCapacity} from './consolidation.mjs';
 import {publicBoard, readFrozenBoard} from './board-api.mjs';
+import {saveDrawing, openDrawing} from './drawings.mjs';
 
 export const CLIENT_PREFIX = '/client';
 export class ClientError extends Error {
@@ -383,7 +384,8 @@ async function dashboard(db, user, reply) {
   const guidance = {private:[],shared:[]};
   for (const row of active.results||[]) guidance[row.shareable?'shared':'private'].push(guidanceView(row));
   const projectRecords = await listProjectRecords(db,user);
-  return reply({...accountView(user), runner:{online:!!lastSeenAt&&Date.parse(lastSeenAt)>Date.now()-90000,lastSeenAt},runs:rows.map(row=>runView(row,user)),board,sharedBoard,projectRecords,guidance,evaluation:metricsView(rows)});
+  const drawings = await db.prepare('SELECT id,filename,size FROM client_drawings WHERE project_id=? ORDER BY filename COLLATE NOCASE,id').bind(user.project_id).all();
+  return reply({...accountView(user), drawings:drawings.results, runner:{online:!!lastSeenAt&&Date.parse(lastSeenAt)>Date.now()-90000,lastSeenAt},runs:rows.map(row=>runView(row,user)),board,sharedBoard,projectRecords,guidance,evaluation:metricsView(rows)});
 }
 
 async function queue(request, db, user, tools) {
@@ -487,6 +489,18 @@ export async function handleClient(request, env, route, tools) {
     return setSessionCookie(request,tools.reply({signedOut:true}),'',0);
   }
   const user = await userFor(request,db);
+  if (name==='/project-name' && method==='POST') {
+    if (!capabilitiesFor(user).invite) fail(403,'forbidden','Only GC managers can rename the project.');
+    const title = string((await tools.body(request)).name,'Project name',2,120);
+    await db.prepare('UPDATE client_projects SET name=? WHERE id=?').bind(title,user.project_id).run();
+    return tools.reply({name:title});
+  }
+  if (name==='/drawings' && method==='POST') {
+    if (!(memberRole(user).family==='architect' || capabilitiesFor(user).invite)) fail(403,'forbidden','Only architects and GC managers can upload drawings.');
+    return saveDrawing(request,db,user,{reply:tools.reply,fail});
+  }
+  const drawingMatch = name.match(/^\/drawings\/(drawing_[a-f0-9-]+)$/);
+  if (drawingMatch && method==='GET') return openDrawing(db,user.project_id,drawingMatch[1],fail);
   if (method==='GET' && name==='/dashboard') return dashboard(db,user,tools.reply);
   if (method==='POST' && name==='/runs') return queue(request,db,user,tools);
   if (method==='POST' && name==='/invites') return invite(request,db,user,tools);

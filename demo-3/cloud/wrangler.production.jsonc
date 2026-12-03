@@ -1,0 +1,30 @@
+{
+  "name": "capstone-team2-demo3",
+  "main": "entry.mjs",
+  "account_id": "14b0eb074438a736ff74584493df40b7",
+  "compatibility_date": "2026-10-23",
+  "workers_dev": true,
+  "observability": {
+    "enabled": false
+  },
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "CAPSTONE_DB",
+      "database_name": "capstone-team2-demo3",
+      "database_id": "1d117eaf-90a0-4ec7-96bf-597cfdd9eacd"
+    }
+  ],
+  "vars": {
+    "CAPSTONE_FREE_ACCOUNT_VERIFIED": "true"
+  },
+  "send_metrics": false,
+  "keep_vars": true,
+  "preview_urls": false
+}
