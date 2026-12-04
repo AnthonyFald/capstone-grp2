@@ -45,6 +45,10 @@ export function sharingMap({members,paths,element,itemButton}) {
   }
   const tone=p=>p.role.startsWith('gc_')?'gc':p.role.startsWith('architect_')?'design':p.role.startsWith('sub_')?'sub':p.role==='concrete'?'concrete':'trade';
   const selectable=new Map();
+  function clearSelection() {
+    for (const node of selectable.values()) node.setAttribute('aria-pressed','false');
+    panel.replaceChildren(element('h3','Explore sharing paths'),element('p','Select a person or connection to see shared items. Scroll or pinch to zoom. Drag to pan.'));
+  }
   function target(key,label,draw) {
     const g=shape('g',{class:'map-target',role:'button',tabindex:0,'aria-label':label,'aria-pressed':'false'});
     g.append(shape('title',{},label));
@@ -131,7 +135,14 @@ export function sharingMap({members,paths,element,itemButton}) {
     drag=pointers.size?gesture():null;
   }
   for (const event of ['pointerup','pointercancel','lostpointercapture']) chart.addEventListener(event,release);
-  chart.addEventListener('click',e=>{if (suppressClick && e.detail) {e.stopPropagation();suppressClick=false;}},true);
+  chart.addEventListener('click',e=>{
+    if (suppressClick && e.detail) {
+      suppressClick=false;
+      e.stopPropagation();
+      return;
+    }
+    if (e.target===chart) clearSelection();
+  },true);
   chart.addEventListener('wheel',e=>{
     e.preventDefault();
     const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?chart.clientHeight:1);
@@ -139,7 +150,10 @@ export function sharingMap({members,paths,element,itemButton}) {
   },{passive:false});
   chart.addEventListener('keydown',e=>{
     const steps={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
-    if (Object.hasOwn(steps,e.key)) {
+    if (e.key==='Escape') {
+      clearSelection();
+      chart.focus({preventScroll:true});
+    } else if (Object.hasOwn(steps,e.key)) {
       e.preventDefault();center.x+=steps[e.key][0]*40/zoom;center.y+=steps[e.key][1]*40/zoom;view();
     } else if (['+','=','-','Home'].includes(e.key)) {
       e.preventDefault();
@@ -148,6 +162,6 @@ export function sharingMap({members,paths,element,itemButton}) {
       view();
     }
   });
-  panel.append(element('h3','Explore sharing paths'),element('p','Select a person or connection to see shared items. Scroll or pinch to zoom. Drag to pan.'));
+  clearSelection();
   root.append(chart,panel);view();return root;
 }

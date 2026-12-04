@@ -367,7 +367,8 @@ dialog::backdrop { background: #351e3463; backdrop-filter: blur(4px); }
 [data-tone=design] { --node:#9cc9ff; --tile:#314b6f; }
 [data-tone=trade] { --node:#f5a6ce; --tile:#623950; }
 .network-chart stop { stop-color:var(--node); }
-.map-target { cursor:pointer; }
+.map-target { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.network-chart .map-target:focus { outline:none; }
 .map-target text { font-family:inherit; pointer-events:none; }
 .map-card { fill:#202b40; stroke:var(--node); stroke-opacity:.55; stroke-width:1; }
 .map-avatar { fill:var(--tile); }
@@ -380,7 +381,9 @@ dialog::backdrop { background: #351e3463; backdrop-filter: blur(4px); }
 .map-count { fill:#263349;stroke:#98a8bb;stroke-width:1; }
 .map-number { fill:#f9fcff; }
 .map-target:is(:focus-visible,:hover,[aria-pressed=true]) :is(.map-card,.map-count) { stroke:#fff;stroke-width:2; }
-.map-target:is(:focus-visible,:hover,[aria-pressed=true]) .map-edge { stroke-width:4; opacity:1; }
+.map-target:hover .map-edge { stroke-width:3; opacity:1; }
+.map-target:is(:focus-visible,[aria-pressed=true]) .map-edge { stroke-width:5; opacity:1; }
+.map-target:focus-visible :is(.map-card,.map-count) { stroke-dasharray:4 2; }
 .map-inspector { padding:1rem 1.15rem; margin-top:.75rem; border-radius:14px; background:var(--surface);border:1px solid var(--line); }
 .map-inspector h3,.map-inspector h4,.map-inspector p { margin:.25rem 0; }
 .map-inspector p { color:var(--muted); }

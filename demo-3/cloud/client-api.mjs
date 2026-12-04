@@ -644,7 +644,7 @@ async function authenticated(request,db,user,name,method,tools) {
   if (method==='POST' && name==='/runs') return queue(request,db,user,tools);
   if (method==='POST' && name==='/invites') return invite(request,db,user,tools);
   if (method==='POST' && name==='/project-records') return addProjectRecord(request,db,user,tools);
-  const recordMatch = name.match(/^\/project-records\/(record_[A-Za-z0-9-]+)$/);
+  const recordMatch = name.match(/^\/project-records\/(record[-_][A-Za-z0-9_-]+)$/);
   if (method==='GET' && recordMatch) return readProjectRecord(db,user,recordMatch[1],tools.reply);
   const guidanceMatch = name.match(/^\/guidance\/(guidance_[A-Za-z0-9-]+)\/archive$/);
   if (method==='POST' && guidanceMatch) return archiveGuidance(db,user,guidanceMatch[1],tools.reply);

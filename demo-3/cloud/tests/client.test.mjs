@@ -592,6 +592,21 @@ test('GC controls person and role access across trades, including existing sessi
   assert.equal(await read(gc),200);
 });
 
+test('a shared handoff record opens from its directory ID',async t=>{
+  const s=setup(t),manager=await signup(s,'manager'),outsider=await signup(s,'outsider');
+  const member=await inviteTeammate(s,manager,'lead','sub','sub_lead');
+  const id='record-evergreen-b104-handoff-03';
+  await s.db.prepare(`INSERT INTO client_project_records
+    (id,project_id,author_id,kind,visibility,classification,title,details,created_at)
+    VALUES(?,?,?,'document','project','synthetic','Concrete field response','Pour confirmed.',?)`)
+    .bind(id,manager.data.project.id,manager.data.user.id,new Date().toISOString()).run();
+  assertStatus(await setAccess(s,manager,id,[member.data.user.id]),200);
+  const {items}=assertStatus(await s.client('/access',{cookie:member.cookie}),200).data;
+  const path='/project-records/'+encodeURIComponent(items.find(item=>item.id===id).id);
+  assert.equal(assertStatus(await s.client(path,{cookie:member.cookie}),200).data.record.details,'Pour confirmed.');
+  assertStatus(await s.client(path,{cookie:outsider.cookie}),404);
+});
+
 test('one account keeps project-specific roles, records and invitations across sessions',async t=>{
   const s=setup(t),owner=await signup(s,'school'),outside=await signup(s,'studio','sub');
   const cookie=outside.cookie,original=outside.data.project.id,school=owner.data.project.id;
