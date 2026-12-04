@@ -34,6 +34,9 @@ export function createQueueList({$,runRow,manageQueue}) {
   let waiting = [], slots = [], drag = null, removal = null, busy = false, signature = null;
   let latest = null, pendingOrder = null;
   const rows = new Map();
+  const shifts = new WeakMap();
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let landing = null;
 
   function syncPriority() {
     const sorted = prioritize(waiting,select.value);
@@ -72,28 +75,109 @@ export function createQueueList({$,runRow,manageQueue}) {
     drag.order.splice(index,0,drag.run);
     // Only movable rows trade places. All other rows retain their positions.
     const layout = [...list.children];
+    const moving = layout.filter(row => row!==rows.get(drag.run.id) || drag.pointer==null);
+    const before = moving.map(row => row.getBoundingClientRect().top);
+    moving.forEach(row => shifts.get(row)?.cancel());
     slots.forEach((slot,i) => { layout[slot] = rows.get(drag.order[i].id); });
     layout.forEach((row,i) => {
       if (list.children[i]!==row) list.insertBefore(row,list.children[i]);
     });
+    if (!reducedMotion.matches) {
+      const offsets = moving.map((row,i) => before[i]-row.getBoundingClientRect().top);
+      moving.forEach((row,i) => {
+        if (Math.abs(offsets[i])<1) return;
+        shifts.set(row,row.animate([{transform:'translateY('+offsets[i]+'px)'},{transform:'none'}],
+          {duration:180,easing:'cubic-bezier(.2,.8,.25,1)'}));
+      });
+    }
     if (drag.pointer==null) drag.handle.focus();
     announce(drag.run.title + ', position ' + (index+1) + ' of ' + waiting.length);
   }
 
-  function begin(run,handle,pointer) {
-    if (drag || busy || waiting.length<2) return;
+  function placeCard(x,y) {
+    return 'translate3d('+x+'px,'+y+'px,0)';
+  }
+
+  function moveCard() {
+    const {card,x,y,offsetX,offsetY,order,run} = drag;
+    card.style.transform = placeCard(x-offsetX,y-offsetY);
+    // Hit-test the settled slots, so a row sliding under the pointer can't
+    // trigger a second reorder before its animation has finished.
+    const localY = y-list.getBoundingClientRect().top;
+    const others = order.filter(item => item!==run);
+    const before = others.findIndex(item => {
+      const row = rows.get(item.id);
+      return localY < row.offsetTop + row.offsetHeight/2;
+    });
+    preview(before<0 ? others.length : before);
+  }
+
+  function scrollWhileDragging() {
+    if (!drag?.card) return;
+    const edge = 56, bounds = list.getBoundingClientRect();
+    const up = drag.y<edge && bounds.top<0;
+    const down = drag.y>window.innerHeight-edge && bounds.bottom>window.innerHeight;
+    if (up || down) {
+      const distance = up ? drag.y-edge : drag.y-window.innerHeight+edge;
+      window.scrollBy(0,Math.max(-12,Math.min(12,distance/4)));
+      moveCard();
+    }
+    drag.frame = requestAnimationFrame(scrollWhileDragging);
+  }
+
+  function clearLanding() {
+    if (!landing) return;
+    const {id,card,animation} = landing;
+    landing = null;
+    animation.cancel();
+    card.remove();
+    rows.get(id)?.classList.remove('queue-gap');
+    list.inert = false;
+    if (latest) render(...latest);
+  }
+
+  function begin(run,handle,event) {
+    if (drag || landing || busy || waiting.length<2) return;
+    const pointer = event?.pointerId ?? null;
     drag = {run,handle,pointer,order:[...waiting]};
-    rows.get(run.id).classList.add('queue-dragging');
+    const row = rows.get(run.id);
     handle.setAttribute('aria-pressed','true');
-    if (pointer!=null) list.setPointerCapture(pointer);
+    if (event) {
+      list.setPointerCapture(pointer);
+      const rect = row.getBoundingClientRect();
+      const card = row.cloneNode(true);
+      card.setAttribute('aria-hidden','true');
+      card.inert = true;
+      card.classList.add('queue-floating');
+      card.style.width = rect.width+'px';
+      card.style.height = rect.height+'px';
+      card.style.transform = placeCard(rect.left,rect.top);
+      document.body.append(card);
+      row.classList.add('queue-gap');
+      Object.assign(drag,{card,x:event.clientX,y:event.clientY,offsetX:event.clientX-rect.left,offsetY:event.clientY-rect.top});
+      drag.frame = requestAnimationFrame(scrollWhileDragging);
+    } else row.classList.add('queue-dragging');
     syncPriority();
   }
 
   function finish(commit) {
     if (!drag) return;
-    const {order,run,handle,pointer} = drag;
+    const {order,run,handle,pointer,card,frame} = drag;
     drag = null;
-    rows.get(run.id)?.classList.remove('queue-dragging');
+    const row = rows.get(run.id);
+    row.classList.remove('queue-dragging','queue-gap');
+    if (card) {
+      cancelAnimationFrame(frame);
+      if (commit && !reducedMotion.matches) {
+        const rect = row.getBoundingClientRect();
+        const animation = card.animate([{transform:card.style.transform},{transform:placeCard(rect.left,rect.top)}],
+          {duration:145,easing:'ease-out',fill:'forwards'});
+        landing = {id:run.id,card,animation};
+        row.classList.add('queue-gap');
+        list.inert = true;
+        animation.onfinish = () => { if (landing?.card===card) clearLanding(); };
+      } else card.remove();
+    }
     handle.setAttribute('aria-pressed','false');
     if (pointer!=null && list.hasPointerCapture(pointer)) list.releasePointerCapture(pointer);
     signature = null;
@@ -104,13 +188,11 @@ export function createQueueList({$,runRow,manageQueue}) {
 
   list.addEventListener('pointermove',event => {
     if (!drag || drag.pointer!==event.pointerId) return;
-    const others = drag.order.filter(run => run!==drag.run);
-    const before = others.findIndex(run => {
-      const rect = rows.get(run.id).getBoundingClientRect();
-      return event.clientY < rect.top + rect.height/2;
-    });
-    preview(before<0 ? others.length : before);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    moveCard();
   });
+  window.addEventListener('scroll',() => { if (drag?.card) moveCard(); },{passive:true});
   list.addEventListener('pointerup',e => { if (drag?.pointer===e.pointerId) finish(true); });
   list.addEventListener('lostpointercapture',e => { if (drag?.pointer===e.pointerId) finish(false); });
   list.addEventListener('pointercancel',e => { if (drag?.pointer===e.pointerId) finish(false); });
@@ -127,7 +209,7 @@ export function createQueueList({$,runRow,manageQueue}) {
     handle.addEventListener('pointerdown',event => {
       if (event.button!==0 || !event.isPrimary) return;
       event.preventDefault();
-      begin(run,handle,event.pointerId);
+      begin(run,handle,event);
     });
     handle.addEventListener('keydown',event => {
       if (event.key===' ' || event.key==='Enter') {
@@ -148,7 +230,7 @@ export function createQueueList({$,runRow,manageQueue}) {
   function render(ordered,manager,pending) {
     latest = [ordered,manager,pending];
     const key = JSON.stringify(latest);
-    if (drag || signature===key) return;
+    if (drag || landing || signature===key) return;
     signature = key;
     busy = pending;
     if (!pending) pendingOrder = null;
@@ -182,6 +264,7 @@ export function createQueueList({$,runRow,manageQueue}) {
   }
   function reset() {
     if (drag) finish(false);
+    clearLanding();
     signature = null;
     latest = null;
     pendingOrder = null;
