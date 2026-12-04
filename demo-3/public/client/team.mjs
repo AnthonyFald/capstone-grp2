@@ -1,3 +1,4 @@
+import {sharingMap} from './sharing-map.mjs';
 import {accessRoles} from './project-roles.mjs';
 
 const kinds = {drawing:'Floor plan',document:'Document',task:'Task',milestone:'Milestone',rfi:'RFI coordination',daily:'Daily report',meeting:'Meeting notes'};
@@ -125,17 +126,10 @@ export function createTeamPage({$,api,element,button,openItem,refresh}) {
       if (!pairs.has(key)) pairs.set(key,{from:person(i.owner),to:person(id),items:[]});
       pairs.get(key).items.push(i);
     }
-    root.append(element('p','Each path connects an uploader to someone who can read their work. Expand a path to see the items.','field-help'));
-    if (!pairs.size) root.append(element('p','No sharing paths yet. A path appears when another member can read an item.'));
-    for (const {from,to,items} of pairs.values()) {
-      const details=element('details',null,'team-path'), summary=element('summary');
-      const node=p=>{const n=element('span',null,'team-person');n.append(element('strong',p.name),element('small',p.roleLabel));return n;};
-      const direction=element('span','→','team-arrow'); direction.setAttribute('aria-label','shared with');
-      summary.append(node(from),direction,node(to),element('span',items.length+' '+(items.length===1?'item':'items'),'team-count'));
-      const list=element('ul');
-      for (const i of items) { const li=element('li'); li.append(itemButton(i)); list.append(li); }
-      details.append(summary,list);root.append(details);
-    }
+    const paths=[...pairs.values()];
+    const ids=new Set(paths.flatMap(path=>[path.from.id,path.to.id]));
+    const members=data.members.filter(p=>!focus || p.id===focus || ids.has(p.id));
+    root.append(sharingMap({members,paths,element,button,itemButton}));
   }
   function render() {
     tabs.replaceChildren();root.replaceChildren();

@@ -351,3 +351,20 @@ dialog::backdrop { background: #351e3463; backdrop-filter: blur(4px); }
 #team-fields fieldset { margin: .75rem 0; padding: .75rem; border: 1px solid #c7d0c8; border-radius: .5rem; }
 #team-fields .check { display:flex; align-items:center; gap:.5rem; padding:.25rem 0; }
 #team-error:empty, #team-status:empty { display:none; }
+
+.network-chart { width:100%; height:clamp(260px,39vw,430px); border:1px solid #c9d2ca; border-radius:12px; background-color:#f5f7f1; background-image:radial-gradient(#d1d7cc 1px,transparent 1px); background-size:17px 17px; touch-action:none; cursor:grab; }
+.network-chart:active { cursor:grabbing; }
+.map-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.55rem; margin:.85rem 0 .55rem; }
+.map-toolbar output { min-width:3rem; text-align:center; font-variant-numeric:tabular-nums; }
+.map-target { cursor:pointer; }
+.map-target text { text-anchor:middle; font-family:inherit; pointer-events:none; fill:#254537; }
+.map-card,.map-count { fill:#fff; stroke:#789181; stroke-width:1.6; }
+.map-manager { fill:#e1ebe0; }
+.map-name,.map-number { font-size:14px; font-weight:700; }
+.map-role { font-size:12px; }
+.map-hit { stroke:transparent; stroke-width:19; }
+.map-edge { stroke:#668b77; stroke-width:3; }
+.map-target:is(:focus,:hover,[aria-pressed=true]) :is(.map-card,.map-edge,.map-count) { stroke:#853052; stroke-width:3.5; }
+.map-inspector { padding: .75rem 1rem; margin-top:.5rem; border-left:3px solid #789181; }
+.map-inspector h3,.map-inspector h4,.map-inspector p { margin:.35rem 0; }
+.map-inspector ul { padding-left:1.3rem; }
