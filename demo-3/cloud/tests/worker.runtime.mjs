@@ -10,7 +10,11 @@ const require=createRequire(import.meta.url);
 const {Miniflare,convertV4MiniflareOptions}=require(require.resolve('miniflare',{paths:[require.resolve('wrangler/package.json')]}));
 test('real local Workers/D1 runtime stores claims, immutable completion, review and lesson release',async t=>{
   const owner='capstone_runtime_test_'+'x'.repeat(40);
-  const mf=new Miniflare(convertV4MiniflareOptions({name:'capstone-local-test',modules:[{type:'ESModule',path:fileURLToPath(new URL('../entry.mjs',import.meta.url))},{type:'ESModule',path:fileURLToPath(new URL('../worker.mjs',import.meta.url))},{type:'ESModule',path:fileURLToPath(new URL('../consolidation.mjs',import.meta.url))},{type:'ESModule',path:fileURLToPath(new URL('../board-api.mjs',import.meta.url))},{type:'ESModule',path:fileURLToPath(new URL('../client-api.mjs',import.meta.url))},{type:'ESModule',path:fileURLToPath(new URL('../drawings.mjs',import.meta.url))}],modulesRoot:fileURLToPath(new URL('..',import.meta.url)),compatibilityDate:'2026-10-23',bindings:{CAPSTONE_OWNER_TOKEN:owner,CAPSTONE_FREE_ACCOUNT_VERIFIED:'false'},d1Databases:['CAPSTONE_DB'],host:'127.0.0.1',port:0}));
+  const modulePaths=['../entry.mjs','../worker.mjs','../consolidation.mjs','../board-api.mjs','../client-api.mjs',
+    '../account-projects.mjs','../member-access.mjs','../queue-controls.mjs','../drawings.mjs',
+    '../../public/client/project-roles.mjs','../../public/client/draft-fields.mjs'];
+  const modules=modulePaths.map(name=>({type:'ESModule',path:fileURLToPath(new URL(name,import.meta.url))}));
+  const mf=new Miniflare(convertV4MiniflareOptions({name:'capstone-local-test',modules,modulesRoot:fileURLToPath(new URL('../..',import.meta.url)),compatibilityDate:'2026-10-23',bindings:{CAPSTONE_OWNER_TOKEN:owner,CAPSTONE_FREE_ACCOUNT_VERIFIED:'false'},d1Databases:['CAPSTONE_DB'],host:'127.0.0.1',port:0}));
   t.after(()=>mf.dispose());
   const db=await mf.getD1Database('CAPSTONE_DB');
   const schema=await readFile(new URL('../schema.sql',import.meta.url),'utf8');
@@ -81,5 +85,11 @@ test('real local Workers/D1 runtime stores claims, immutable completion, review 
   assert.equal(guided.job.cohort,'learning');
   assert.equal(guided.lessons.releaseId,next.run.guidanceSnapshotId);
   assert.deepEqual(guided.lessons.items.map(item=>item.text),[text]);
+
+  await client('/account/projects',{action:'create',name:'Second runtime project'});
+  assert.equal((await client('/account')).projects.length,2);
+  assert.equal((await client('/dashboard')).board.tasks.length,0);
+  await client('/account/projects',{action:'switch',projectId:clientDashboard.project.id});
+  assert.equal((await client('/dashboard')).board.tasks.length,1);
 
 });

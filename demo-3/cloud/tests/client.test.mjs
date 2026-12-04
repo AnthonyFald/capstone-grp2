@@ -591,3 +591,44 @@ test('GC controls person and role access across trades, including existing sessi
   assert.equal(await read(author),200);
   assert.equal(await read(gc),200);
 });
+
+test('one account keeps project-specific roles, records and invitations across sessions',async t=>{
+  const s=setup(t),owner=await signup(s,'school'),outside=await signup(s,'studio','sub');
+  const cookie=outside.cookie,original=outside.data.project.id,school=owner.data.project.id;
+  const projects=body=>s.client('/account/projects',{cookie,body});
+  const dashboard=async()=>assertStatus(await s.client('/dashboard',{cookie}),200).data;
+  const invite=async()=>assertStatus(await s.client('/invites',{cookie:owner.cookie,body:{email:'studio@example.test',subrole:'concrete'}}),201).data.code;
+
+  // An existing installation migrates on its first authenticated request.
+  s.db.exec('DROP TABLE client_memberships');
+  assert.equal((await dashboard()).project.id,original);
+  assertStatus(await projects({action:'switch',projectId:school}),404);
+  const code=await invite();
+  assertStatus(await s.client('/account/projects',{cookie:owner.cookie,body:{action:'join',inviteCode:code}}),400);
+  assertStatus(await projects({action:'join',inviteCode:code}),200);
+  assert.equal((await dashboard()).user.roleLabel,'Concrete contractor');
+  assertStatus(await projects({action:'join',inviteCode:code}),400);
+  assertStatus(await s.client('/account/projects',{cookie:owner.cookie,body:{action:'leave',projectId:school}}),409);
+  assert.equal((await s.client('/account',{cookie})).data.projects.length,2);
+  assertStatus(await s.client('/account',{cookie,body:{name:'Luis Ortega'}}),200);
+  const roster=(await s.client('/access',{cookie:owner.cookie})).data.members;
+  assert.equal(roster.find(p=>p.name==='Luis Ortega').email,'studio@example.test');
+  assertStatus(await projects({action:'switch',projectId:original}),200);
+  assert.equal((await dashboard()).user.roleLabel,'Subcontractor lead');
+  assertStatus(await projects({action:'create',name:'Renovation'}),200);
+  const created=(await dashboard()).project;
+  assert.equal((await dashboard()).user.roleLabel,'GC manager');
+  const other=assertStatus(await s.client('/login',{body:await registration('studio','sub')}),200);
+  assert.equal(other.data.project.id,created.id);
+  assert.equal(other.data.user.name,'Luis Ortega');
+  assertStatus(await projects({action:'leave',projectId:created.id}),200);
+  assert.notEqual((await s.client('/dashboard',{cookie:other.cookie})).data.project.id,created.id);
+  assertStatus(await projects({action:'leave',projectId:original}),200);
+  assertStatus(await projects({action:'leave',projectId:school}),200);
+  assert.equal((await dashboard()).project,null);
+  assertStatus(await s.client('/access',{cookie}),403);
+  assertStatus(await projects({action:'switch',projectId:school}),404);
+  assertStatus(await projects({action:'join',inviteCode:await invite()}),200);
+  assert.equal((await dashboard()).project.id,school);
+  assert.equal((await dashboard()).user.id,roster.find(p=>p.name==='Luis Ortega').id);
+});

@@ -191,3 +191,12 @@ CREATE TABLE IF NOT EXISTS client_item_access (
   people TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER NOT NULL,
   PRIMARY KEY(project_id,item_id)
 );
+
+CREATE TABLE IF NOT EXISTS client_memberships (
+  member_id TEXT PRIMARY KEY REFERENCES client_users(id),
+  account_id TEXT NOT NULL REFERENCES client_users(id),
+  project_id TEXT NOT NULL REFERENCES client_projects(id),
+  active INTEGER NOT NULL CHECK(active IN (0,1)),
+  visited TEXT NOT NULL,
+  UNIQUE(account_id,project_id)
+);

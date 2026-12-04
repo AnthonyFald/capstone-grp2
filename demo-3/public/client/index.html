@@ -20,7 +20,10 @@
       <a href="#library" data-page-link="library">Project library</a>
       <a href="#team" data-page-link="team" id="team-link">Members &amp; access</a>
     </nav>
-    <div class="header-actions"><a id="header-signin" class="button button-quiet" href="#signin">Sign in</a><button type="button" id="signout" class="button button-quiet" hidden>Sign out</button></div>
+    <div class="header-actions"><a id="header-signin" class="button button-quiet" href="#signin">Sign in</a><details id="account-menu" class="account-menu" hidden>
+      <summary aria-label="Account menu"><span id="account-avatar" aria-hidden="true"></span><span id="account-label"></span><span class="chevron" aria-hidden="true"></span></summary>
+      <div class="account-dropdown"><a href="#account">Account settings</a><a href="#projects">My projects</a><button type="button" id="signout">Sign out</button></div>
+    </details></div>
   </header>
   <main id="main" tabindex="-1">
     <div id="global-message" class="notice global-message" role="status" hidden></div>
@@ -71,6 +74,27 @@
           <p class="form-error" role="alert" hidden></p>
         </form>
       </div>
+    </section>
+
+    <section id="account-settings" class="view workspace" aria-labelledby="settings-heading" hidden>
+      <h1 id="settings-heading" tabindex="-1">Account settings</h1>
+      <div class="settings-grid">
+        <section class="panel"><h2>Profile</h2>
+          <form id="profile-form"><label>Display name<input name="name" required minlength="2" maxlength="100" autocomplete="name"></label>
+            <label>Sign-in email<input id="account-email" type="email" readonly></label>
+            <button type="submit" class="button button-primary">Save name</button></form>
+        </section>
+        <section class="panel"><h2 id="projects-heading" tabindex="-1">My projects</h2>
+          <ul id="account-projects" class="account-projects"></ul>
+          <details class="settings-action" id="join-existing"><summary>Join with an invitation code</summary>
+            <form id="account-join"><label>Invitation code<input name="inviteCode" autocomplete="off" required spellcheck="false"></label>
+              <button type="submit" class="button button-primary">Join project</button></form></details>
+          <details class="settings-action"><summary>Create a project</summary>
+            <form id="account-create"><label>New project name<input name="name" required minlength="2" maxlength="120"></label>
+              <p class="field-help">You’ll manage the new project as its GC manager.</p>
+              <button type="submit" class="button button-primary">Create project</button></form></details>
+        </section>
+      </div><p id="account-status" role="status"></p>
     </section>
 
     <section id="workspace" class="workspace view" aria-labelledby="project-heading" hidden>

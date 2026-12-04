@@ -28,6 +28,9 @@ Accounts and projects
   sub_field, architect_lead, architect_designer. Omitted subrole defaults to
   sub_lead for older clients and legacy invite codes. The one-use code binds
   email, project, trade and role. Give it only to the intended teammate.
+- GET /account lists the profile and memberships. POST /account updates the display name.
+- POST /account/projects accepts create (name), join (inviteCode), switch or leave
+  (projectId). A session with no projects can continue to manage its account.
 - GET /dashboard shows the account, project, visible run history, runner
   check-in, review totals and authorized project record metadata. GC managers
   see their own runs and intentionally shared project runs. GC supervisors

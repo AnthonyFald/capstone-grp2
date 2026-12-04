@@ -50,7 +50,7 @@ export function createTeamPage({$,api,element,button,openItem,refresh}) {
       values=>api('/access',{itemId:item.id,version:item.version,people:values.getAll('people'),roles:values.getAll('roles')}));
     const individuals=element('fieldset'), roles=element('fieldset');
     individuals.append(element('legend','Specific people')); roles.append(element('legend','Project roles'));
-    const eligible=data.members.filter(p=>p.id!==item.owner && p.role!=='gc_manager');
+    const eligible=data.members.filter(p=>p.active!==false && p.id!==item.owner && p.role!=='gc_manager');
     for (const p of eligible) checkbox(individuals,'people',p.id,p.name+' · '+p.roleLabel,item.people.includes(p.id));
     if (!eligible.length) individuals.append(element('p','No additional members yet. Invite a teammate to assign them directly.','field-help'));
     for (const [key,label] of Object.entries(accessRoles)) if (key!=='gc_manager') checkbox(roles,'roles',key,label,item.roles.includes(key));
@@ -84,9 +84,9 @@ export function createTeamPage({$,api,element,button,openItem,refresh}) {
     const list=element('ul',null,'team-list');
     for (const p of data.members) {
       const li=element('li'), info=element('div'), actions=element('div',null,'actions');
-      info.append(element('strong',p.name),element('small',[p.roleLabel,p.email].filter(Boolean).join(' · ')));
+      info.append(element('strong',p.name),element('small',[p.roleLabel,p.email,p.active===false?'Former member':''].filter(Boolean).join(' · ')));
       actions.append(button('View paths',()=>switchTo('paths',p.id)));
-      if (manager && p.role!=='gc_manager') actions.append(button('Edit role',()=>editRole(p)));
+      if (manager && p.active!==false && p.role!=='gc_manager') actions.append(button('Edit role',()=>editRole(p)));
       li.append(info,actions); list.append(li);
     }
     root.append(list);

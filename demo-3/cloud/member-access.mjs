@@ -29,7 +29,8 @@ export const readParams = user => [user.project_id,user.id,Number(isManager(user
 const items = `SELECT cr.project_id,cr.job_id AS id,cr.user_id AS owner,j.kind,j.title,j.data_classification AS classification FROM client_runs cr JOIN jobs j ON j.id=cr.job_id
   UNION ALL SELECT project_id,id,author_id,kind,title,classification FROM client_project_records
   UNION ALL SELECT project_id,id,author_id,'drawing',filename,NULL FROM client_drawings`;
-const peopleQuery = `SELECT u.id,u.name,u.email,u.role,u.trade,r.role_key FROM client_users u
+const peopleQuery = `SELECT u.id,a.name,a.email,u.role,u.trade,r.role_key,COALESCE(m.active,1) AS active FROM client_users u
+  LEFT JOIN client_memberships m ON m.member_id=u.id JOIN client_users a ON a.id=COALESCE(m.account_id,u.id)
   LEFT JOIN client_member_roles r ON r.user_id=u.id WHERE u.project_id=? ORDER BY u.name COLLATE NOCASE,u.id`;
 
 export async function accessDirectory(db,user,reply) {
@@ -43,7 +44,7 @@ export async function accessDirectory(db,user,reply) {
   const roster = people.results, connected = new Set([user.id]);
   const documents = available.results.map(row => {
     const assigned = JSON.parse(row.people || '[]'), roles = JSON.parse(row.roles || '[]');
-    const readers = roster.filter(person => person.id !== row.owner &&
+    const readers = roster.filter(person => person.active && person.id !== row.owner &&
       (isManager(person) || assigned.includes(person.id) || roles.includes(roleOf(person))) &&
       (manager || user.id===row.owner || user.id===person.id)).map(p=>p.id);
     connected.add(row.owner);
@@ -51,8 +52,8 @@ export async function accessDirectory(db,user,reply) {
     return {id:row.id,kind:row.kind,title:row.title,classification:row.classification,owner:row.owner,readers,
       ...(manager ? {people:assigned,roles,version:row.version} : {})};
   });
-  const members = roster.filter(p=>manager || isManager(p) || connected.has(p.id)).map(p=>({
-    id:p.id,name:p.name,role:roleOf(p),roleLabel:accessRoles[roleOf(p)],trade:p.trade,
+  const members = roster.filter(p=>(p.active && (manager || isManager(p))) || connected.has(p.id)).map(p=>({
+    id:p.id,name:p.name,active:!!p.active,role:roleOf(p),roleLabel:accessRoles[roleOf(p)],trade:p.trade,
     ...(manager ? {email:p.email} : {})
   }));
   return reply({members,items:documents});
@@ -68,7 +69,7 @@ export async function saveAccess(db,user,body,reply,fail) {
   const item = await db.prepare(`SELECT owner FROM (${items}) WHERE project_id=? AND id=?`).bind(user.project_id,itemId).first();
   if (!item) fail(404,'not_found','Project item unavailable.');
   const roster = (await db.prepare(peopleQuery).bind(user.project_id).all()).results;
-  if (people.some(id=>!roster.some(p=>p.id===id && p.id!==item.owner && !isManager(p))))
+  if (people.some(id=>!roster.some(p=>p.active && p.id===id && p.id!==item.owner && !isManager(p))))
     fail(400,'invalid_member','Choose a teammate who can receive additional access.');
   const result = await db.prepare(`INSERT INTO client_item_access(project_id,item_id,people,roles,version)
     SELECT ?,?,?,?,? WHERE ?=COALESCE((SELECT version FROM client_item_access WHERE project_id=? AND item_id=?),0)
@@ -84,7 +85,7 @@ export async function changeRole(db,user,body,reply,fail) {
   if (typeof memberId!=='string' || typeof role!=='string' || !Object.hasOwn(accessRoles,role) || role==='gc_manager')
     fail(400,'invalid_role','Choose a member role.');
   const roster = (await db.prepare(peopleQuery).bind(user.project_id).all()).results;
-  const target = roster.find(p=>p.id===memberId);
+  const target = roster.find(p=>p.active && p.id===memberId);
   if (!target) fail(404,'not_found','Member unavailable.');
   if (isManager(target)) fail(403,'forbidden','GC managers keep their project-wide access.');
   if (roleOf(target)!==previousRole) fail(409,'role_changed','Reopen this member to see their current role.');

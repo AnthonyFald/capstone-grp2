@@ -6,7 +6,7 @@ Class materials are available as an editable [Demo 3 writeup](<../../documents/d
 
 ## Use a project account
 
-Choose **General contractor** to create a project as its GC manager. Use **Invite teammate** to assign a role and email address, then give the teammate the one-time code privately. They select their role family and **Join with an invitation code** when signing up. Existing GC accounts retain manager access and existing subcontractor accounts retain lead access. A subcontractor can also create a private workspace as its lead. Architects join by invitation. Each account belongs to one project.
+Choose **General contractor** to create a project as its GC manager. Use **Invite teammate** to assign a role and email address, then give the teammate the one-time code privately. They select their role family and **Join with an invitation code** when signing up. Existing GC accounts retain manager access and existing subcontractor accounts retain lead access. A subcontractor can also create a private workspace as its lead. Architects join by invitation. Open the account menu at the top right to edit your display name or manage your projects. Under **My projects**, join another project with an invitation sent to your sign-in email, create a project, switch workspaces, or leave. Each project assigns its own role and keeps its own records.
 
 | Who is signed in | What they can see and do |
 | --- | --- |

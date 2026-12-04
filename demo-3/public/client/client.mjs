@@ -1,3 +1,4 @@
+import {createAccountSettings} from './account-settings.mjs';
 import {createTeamPage} from './team.mjs';
 import {trades} from './project-roles.mjs';
 import {extractFile, extractedDocument} from '../document-extract.mjs';
@@ -27,7 +28,7 @@ const actions = {
   already_answered:'Answer found', flag_conflict:'Conflict', needs_review:'Needs a decision'
 };
 const state = {dashboard:null, timer:null, dashboardRequest:0, detailRequest:0, submissionKey:null};
-const views = ['home', 'auth', 'workspace'];
+const views = ['home', 'auth', 'workspace', 'account-settings'];
 const active = status => status === 'queued' || status === 'running';
 const shortDate = value => {
   const date = new Date(value);
@@ -67,7 +68,7 @@ function busy(form, pending) {
 async function api(path, body) {
   const response = await fetch(apiRoot + path, {
     credentials:'same-origin', cache:'no-store',
-    ...(body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    ...(body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json',...(state.dashboard?.project ? {'X-Field-Project':state.dashboard.project.id} : {})}, body:JSON.stringify(body)})
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || typeof data !== 'object') {
@@ -119,21 +120,29 @@ function showWorkspacePage() {
 
 function currentView() {
   const route = location.hash.slice(1);
+  if (state.dashboard && (['account','projects','join'].includes(route) || !state.dashboard.project)) return 'account-settings';
   if (!staticLanding && route==='join') return 'auth';
   if (state.dashboard) return 'workspace';
-  if (!staticLanding && (route === 'signin' || route === 'signup' || requestedPage() || route==='workspace')) return 'auth';
+  if (!staticLanding && (route === 'signin' || route === 'signup' || requestedPage() || ['workspace','account','projects'].includes(route))) return 'auth';
   return 'home';
 }
 function paintRoute() {
   const selected = currentView();
   for (const id of views) $(id).hidden = selected !== id;
   $('header-signin').hidden = Boolean(state.dashboard);
-  $('signout').hidden = !state.dashboard;
-  $('workspace-nav').hidden = !state.dashboard;
+  $('account-menu').hidden = !state.dashboard;
+  if (state.dashboard) {
+    const name=state.dashboard.user.name;
+    $('account-label').textContent=name;
+    $('account-avatar').textContent=name.trim().split(/\s+/).map(part=>part[0]).filter((_,i,parts)=>i===0 || i===parts.length-1).join('').toUpperCase();
+  }
+  if (selected==='account-settings') accountSettings.open();
+  else accountSettings.close();
+  $('workspace-nav').hidden = !state.dashboard?.project;
   if (selected!=='workspace') {
     teamPage.clear();
     currentPage = '';
-    document.title = 'Field Office';
+    document.title = selected==='account-settings' ? 'Account settings | Field Office' : 'Field Office';
   }
   if (selected === 'auth') {
     const joining = location.hash === '#join';
@@ -171,7 +180,11 @@ async function refreshDashboard({quiet = false} = {}) {
   try {
     const data = await api('/dashboard');
     if (requestId !== state.dashboardRequest) return;
-    if (!data.user || !data.project) throw Error('The workspace returned an incomplete session.');
+    if (!data.user || !Object.hasOwn(data,'project')) throw Error('The workspace returned an incomplete session.');
+    if (state.dashboard && state.dashboard.project?.id!==data.project?.id) {
+      location.reload();
+      return;
+    }
     state.dashboard = data;
     if (!quiet) notice();
   } catch (error) {
@@ -249,6 +262,7 @@ $('signout').addEventListener('click', async () => {
   ++state.dashboardRequest;
   try {
     await api('/logout', {});
+    $('account-menu').open=false;
     state.dashboard = null;
     queueList.reset();
     reviewKinds.reviews = reviewKinds.completed = 'all';
@@ -269,6 +283,7 @@ $('signout').addEventListener('click', async () => {
   }
 });
 
+const accountSettings = createAccountSettings({$,api,element,button,refresh:()=>refreshDashboard()});
 const teamPage = createTeamPage({$,api,element,button,refresh:()=>refreshDashboard(),openItem:item=>
   ['rfi','daily','meeting'].includes(item.kind) ? openRun(item.id) : openProjectRecord(item.id)});
 const roleNames = {gc:'General contractor', sub:'Subcontractor', architect:'Architect'};
@@ -1320,6 +1335,7 @@ for (const [id,field,label] of [['copy-invitation','invite-message','Invitation'
 
 for (const close of document.querySelectorAll('[data-close]')) close.addEventListener('click', () => $(close.dataset.close).close());
 window.addEventListener('hashchange',() => {
+  $('account-menu').open=false;
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   paintRoute();
 });

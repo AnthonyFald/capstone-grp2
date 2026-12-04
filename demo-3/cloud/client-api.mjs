@@ -1,3 +1,4 @@
+import {memberFields,memberTables,settings,manageProject,saveProfile,withMemberships} from './account-projects.mjs';
 import {accessRole,accessRoles,trades} from '../public/client/project-roles.mjs';
 import {withAccessSchema,readable,readParams,accessDirectory,saveAccess,changeRole} from './member-access.mjs';
 import {withQueueSchema,queueSlot,setQueuePaused,swapQueueSlots,reorderQueueSlots} from './queue-controls.mjs';
@@ -46,7 +47,7 @@ const capabilitiesFor = user => {
     plan:!!role.plan, restricted:!!role.restricted, addRestricted:!!role.addRestricted
   };
 };
-const joinedProject = "EXISTS(SELECT 1 FROM client_users g WHERE g.project_id=u.project_id AND g.role='gc') AS joined_project";
+const joinedProject = "EXISTS(SELECT 1 FROM client_users g WHERE g.project_id=u.project_id AND g.role='gc' AND NOT EXISTS(SELECT 1 FROM client_memberships x WHERE x.member_id=g.id AND x.active=0)) AS joined_project";
 
 function string(value, label, min, max) {
   if (typeof value !== 'string' || value.trim().length < min || value.length > max || /\u0000/.test(value)) {
@@ -101,12 +102,21 @@ function sessionToken(request) {
 async function userFor(request, db) {
   const token = sessionToken(request);
   if (!token) fail(401, 'unauthorized', 'Sign in to open your project.');
-  const user = await db.prepare(`SELECT u.id,u.project_id,u.name,u.email,u.role,u.trade,m.role_key,p.name AS project_name,(SELECT 1 FROM client_item_access LIMIT 1) AS access_schema,${joinedProject} FROM client_sessions s JOIN client_users u ON u.id=s.user_id JOIN client_projects p ON p.id=u.project_id LEFT JOIN client_member_roles m ON m.user_id=u.id WHERE s.token_hash=? AND s.expires_at>?`).bind(await digest(token), now()).first();
+  const user = await db.prepare(`SELECT ${memberFields},${joinedProject},
+    (SELECT 1 FROM client_item_access LIMIT 1) AS access_schema FROM ${memberTables}
+    JOIN client_sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires_at>?`).bind(await digest(token),now()).first();
   if (!user) fail(401, 'unauthorized', 'Your session ended. Sign in again.');
-  return user;
+  if (user.active) return user;
+  return await preferredMember(db,user.account_id) || user;
+}
+
+async function preferredMember(db,accountId) {
+  return db.prepare(`SELECT ${memberFields},${joinedProject} FROM ${memberTables}
+    WHERE a.id=? AND COALESCE(m.active,1)=1 ORDER BY m.visited DESC,p.name,u.id LIMIT 1`).bind(accountId).first();
 }
 
 function accountView(user) {
+  if (user.active===0) return {user:{id:user.account_id,name:user.name,email:user.email},project:null,capabilities:{}};
   const role = memberRole(user);
   return {
     user:{id:user.id,name:user.name,email:user.email,role:role.family,subrole:user.role_key ?? founderRole(user.role),roleLabel:accessRoles[accessRole(user.role_key ?? founderRole(user.role),user.trade)],trade:user.trade},
@@ -116,14 +126,16 @@ function accountView(user) {
 }
 
 async function newSession(request, env, user, reply, status) {
-  const token = random(32);
+  const token = random(32),tokenHash=await digest(token);
   const db = env.CAPSTONE_DB;
   const at = now();
-  await db.batch([
+  await withMemberships(db,()=>db.batch([
     db.prepare('DELETE FROM client_sessions WHERE expires_at<=?').bind(at),
-    db.prepare('DELETE FROM client_sessions WHERE user_id=? AND token_hash IN (SELECT token_hash FROM client_sessions WHERE user_id=? ORDER BY created_at DESC,token_hash LIMIT -1 OFFSET 7)').bind(user.id,user.id),
-    db.prepare('INSERT INTO client_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)').bind(await digest(token),user.id,at,future(sessionAge*1000))
-  ]);
+    db.prepare(`DELETE FROM client_sessions WHERE token_hash IN (
+      SELECT s.token_hash FROM client_sessions s LEFT JOIN client_memberships m ON m.member_id=s.user_id
+      WHERE COALESCE(m.account_id,s.user_id)=? ORDER BY s.created_at DESC,s.token_hash LIMIT -1 OFFSET 7)`).bind(user.account_id ?? user.id),
+    db.prepare('INSERT INTO client_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)').bind(tokenHash,user.id,at,future(sessionAge*1000))
+  ]));
   return setSessionCookie(request, reply(accountView(user),status), token, sessionAge);
 }
 
@@ -171,11 +183,11 @@ async function signUp(request, env, tools) {
   const hash = await passwordHash(credential, salt, env);
   const statements = [];
   if (invitation) {
-    statements.push(db.prepare('UPDATE client_invites SET used_by=? WHERE code_hash=? AND email=? AND used_by IS NULL AND expires_at>? AND (SELECT COUNT(*) FROM client_users)<200').bind(userId,codeHash,address,at));
+    statements.push(db.prepare('UPDATE client_invites SET used_by=? WHERE code_hash=? AND email=? AND used_by IS NULL AND expires_at>? AND (SELECT COUNT(*) FROM client_users WHERE instr(email,char(64))>0)<200').bind(userId,codeHash,address,at));
     statements.push(db.prepare('INSERT INTO client_users(id,project_id,name,email,role,trade,password_salt,password_hash,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM client_invites WHERE code_hash=? AND used_by=?)').bind(userId,projectId,name,address,role==='gc'?'gc':'sub',trade,salt,hash,at,codeHash,userId));
     statements.push(db.prepare('INSERT INTO client_member_roles(user_id,role_key) SELECT ?,? WHERE EXISTS(SELECT 1 FROM client_users WHERE id=?)').bind(userId,roleKey,userId));
   } else {
-    statements.push(db.prepare('INSERT INTO client_projects(id,name,created_at) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM client_users)<200').bind(projectId,projectName,at));
+    statements.push(db.prepare('INSERT INTO client_projects(id,name,created_at) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM client_users WHERE instr(email,char(64))>0)<200').bind(projectId,projectName,at));
     statements.push(db.prepare('INSERT INTO client_users(id,project_id,name,email,role,trade,password_salt,password_hash,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM client_projects WHERE id=?)').bind(userId,projectId,name,address,role,trade,salt,hash,at,projectId));
     if (roleKey!==founderRole(role)) statements.push(db.prepare('INSERT INTO client_member_roles(user_id,role_key) SELECT ?,? WHERE EXISTS(SELECT 1 FROM client_users WHERE id=?)').bind(userId,roleKey,userId));
   }
@@ -196,10 +208,11 @@ async function signIn(request, env, tools) {
   const db = env.CAPSTONE_DB, body = await tools.body(request);
   const address = email(body.email), credential = passwordProof(body.passwordProof);
   await throttle(request,db,'login',address);
-  const user = await db.prepare(`SELECT u.*,m.role_key,p.name AS project_name,${joinedProject} FROM client_users u JOIN client_projects p ON p.id=u.project_id LEFT JOIN client_member_roles m ON m.user_id=u.id WHERE u.email=?`).bind(address).first();
+  const user = await withMemberships(db,()=>db.prepare(`SELECT u.*,m.role_key,p.name AS project_name,${joinedProject} FROM client_users u JOIN client_projects p ON p.id=u.project_id LEFT JOIN client_member_roles m ON m.user_id=u.id WHERE u.email=?`).bind(address).first());
   const actual = await passwordHash(credential, user?.password_salt || '0'.repeat(32), env);
   if (!equal(actual,user?.password_hash || '0'.repeat(64)) || !user) fail(401,'invalid_credentials','The email or password is incorrect.');
-  return newSession(request,env,user,tools.reply,200);
+  const preferred=await preferredMember(db,user.id);
+  return newSession(request,env,preferred || {...user,account_id:user.id,active:0},tools.reply,200);
 }
 
 async function invite(request, db, user, tools) {
@@ -593,7 +606,20 @@ export async function handleClient(request, env, route, tools) {
     if (token) await db.prepare('DELETE FROM client_sessions WHERE token_hash=?').bind(await digest(token)).run();
     return setSessionCookie(request,tools.reply({signedOut:true}),'',0);
   }
-  const user = await withAccessSchema(db,()=>userFor(request,db));
+  const user = await withMemberships(db,()=>withAccessSchema(db,()=>userFor(request,db)));
+  if (name==='/account' && method==='GET') return tools.reply(await settings(db,user));
+  if (name==='/account' && method==='POST') {
+    await saveProfile(db,user,string((await tools.body(request)).name,'Display name',2,100));
+    return tools.reply({saved:true});
+  }
+  if (name==='/account/projects' && method==='POST') {
+    await manageProject(db,user,await tools.body(request),await digest(sessionToken(request)),{fail,digest,string});
+    return tools.reply({saved:true});
+  }
+  if (!user.active && name==='/dashboard' && method==='GET') return tools.reply(accountView(user));
+  if (!user.active) fail(403,'no_project','Join or create a project in Account settings.');
+  const expected=request.headers.get('X-Field-Project');
+  if (method!=='GET' && expected && expected!==user.project_id) fail(409,'project_changed','Your active project changed. Refresh before saving.');
   return authenticated(request,db,user,name,method,tools);
 }
 
