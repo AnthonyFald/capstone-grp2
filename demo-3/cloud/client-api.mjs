@@ -142,8 +142,10 @@ async function newSession(request, env, user, reply, status) {
 async function throttle(request, db, operation, address) {
   const bucket = Math.floor(Date.now() / 900000);
   const connection = request.headers.get('CF-Connecting-IP') || 'local';
-  const limits = operation === 'signup' ? [24, 6, 4] : [300, 35, 12];
-  const scopes = [operation + ':all', operation + ':ip:' + await digest(connection), operation + ':email:' + await digest(address)];
+  const limits = operation === 'signup' ? [24, 6, 4] : [300, 100, 100];
+  // Start fresh sign-in counters when deploying the higher limit.
+  const scope = operation === 'login' ? 'login:v2' : operation;
+  const scopes = [scope + ':all', scope + ':ip:' + await digest(connection), scope + ':email:' + await digest(address)];
   for (let index = 0; index < scopes.length; index++) {
     const allowed = await db.prepare('INSERT INTO client_auth_rates(scope,bucket,hits) VALUES(?,?,1) ON CONFLICT(scope,bucket) DO UPDATE SET hits=hits+1 WHERE hits<? RETURNING hits').bind(scopes[index],bucket,limits[index]).first();
     if (!allowed) fail(429, 'try_later', 'Too many attempts. Try again in a few minutes.');
