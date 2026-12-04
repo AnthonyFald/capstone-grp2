@@ -480,7 +480,7 @@ async function queue(request, db, user, tools) {
     SELECT ?,?,?,?,'queued',?,?,?,?,?,?,?,?,'fixed',?,?,?
     WHERE (SELECT COUNT(*) FROM client_runs)<200 AND (SELECT COUNT(*) FROM client_runs WHERE user_id=?)<30
     AND (SELECT COUNT(*) FROM client_runs cr JOIN jobs j ON j.id=cr.job_id WHERE j.status IN ('queued','running'))<20
-    AND (SELECT COUNT(*) FROM client_runs cr JOIN jobs j ON j.id=cr.job_id WHERE cr.user_id=? AND j.status IN ('queued','running'))<3`)
+    AND (SELECT COUNT(*) FROM client_runs cr JOIN jobs j ON j.id=cr.job_id WHERE cr.user_id=? AND j.status IN ('queued','running'))<5`)
     .bind(runId,kind,title,dataClassification,useGuidance?'learning':'baseline',json(payload),inputHash,requestHash,clientRequestId,user.id,at,at,guidance?.id??null,guidance?.version??0,guidance?.snapshot??'[]',user.id,user.id);
   const statements = [insert, db.prepare('INSERT INTO client_runs(job_id,user_id,project_id,shareable,shared) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM jobs WHERE id=?)').bind(runId,user.id,user.project_id,shareable,shareable,runId)];
   if (board) statements.push(db.prepare('INSERT INTO board_snapshots(job_id,board_version,state_json,created_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM client_runs WHERE job_id=?)').bind(runId,board.version,json(board),at,runId));
