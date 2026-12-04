@@ -190,7 +190,7 @@
   <dialog id="intake-dialog" aria-labelledby="intake-heading">
     <form id="run-form">
       <div class="dialog-head"><div><p class="kicker">NEW REVIEW</p><h2 id="intake-heading">Add project records</h2><p id="intake-description">Include at least one request and any records needed to check it.</p></div><button type="button" class="icon-button" data-close="intake-dialog" aria-label="Close new review">×</button></div>
-      <label>Review type<select name="kind"><option value="rfi">RFI coordination</option><option value="meeting">Meeting notes</option><option value="daily">Daily reports</option></select></label>
+      <input type="hidden" name="kind">
       <label>Review name<input name="title" maxlength="120" required placeholder="e.g. East wing flooring requests"></label>
       <div class="intake-tools"><button type="button" class="button button-secondary" id="add-document">Add another record</button></div>
       <div id="documents"></div>

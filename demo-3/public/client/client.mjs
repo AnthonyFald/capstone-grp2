@@ -833,7 +833,6 @@ for (const control of document.querySelectorAll('[data-workflow]')) {
   control.addEventListener('click', () => openIntake(control.dataset.workflow));
 }
 $('add-document').addEventListener('click', () => addRecord());
-runForm.elements.kind.addEventListener('change', syncKind);
 runForm.elements.dataClassification.addEventListener('change', syncClassification);
 runForm.elements.shared.addEventListener('change', syncGuidanceOption);
 $('intake-dialog').addEventListener('close', cancelWorkflowImport);
