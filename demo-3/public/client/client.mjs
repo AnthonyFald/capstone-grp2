@@ -425,7 +425,7 @@ function paintProjectRecords(records, capabilities) {
     const list = element('ul', null, 'board-list');
     for (const row of rows) {
       const info = element('div');
-      const context = [row.scheduledFor && projectDate(row.scheduledFor), row.author, row.visibility === 'restricted' && 'Restricted', row.dataClassification === 'synthetic' && 'Sample record'];
+      const context = [row.scheduledFor && projectDate(row.scheduledFor), row.author, row.visibility === 'restricted' && 'Restricted'];
       const prefix = row.kind === 'document' && /^(RFI|DR|MT)-\d+\b/i.exec(row.title);
       if (prefix) info.append(workflowLabel({RFI:'rfi',DR:'daily',MT:'meeting'}[prefix[1].toUpperCase()]));
       info.append(element('strong', row.title), element('span', context.filter(Boolean).join(' · ')));

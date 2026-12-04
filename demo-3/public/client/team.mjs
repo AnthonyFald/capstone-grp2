@@ -102,7 +102,7 @@ export function createTeamPage({$,api,element,button,openItem,refresh}) {
       for (const i of rows) {
         const li=element('li'), info=element('div');
         const readers=[i.owner,...i.readers].map(id=>person(id).name);
-        info.append(itemButton(i),element('small',kinds[i.kind]+(i.classification==='synthetic'?' · Sample record':'')+' · '+(manager?'Visible to '+readers.join(', '):'Uploaded by '+person(i.owner).name)));
+        info.append(itemButton(i),element('small',kinds[i.kind]+' · '+(manager?'Visible to '+readers.join(', '):'Uploaded by '+person(i.owner).name)));
         li.append(info);
         if (manager) li.append(button('Manage access',()=>editItem(i)));
         list.append(li);

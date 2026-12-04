@@ -24,7 +24,7 @@ Create your own unique password. Sessions use an HTTP-only cookie. The demo does
 
 ## Queue and review a run
 
-1. Select **RFI coordination**, **Meeting notes**, or **Daily reports**. Add the source material. Choose **Sample records** for generated examples or confirm permission when submitting **Authorized project records**.
+1. Select **RFI coordination**, **Meeting notes**, or **Daily reports**. Add the source material. Choose **Training material** for generated examples or confirm permission when submitting **Authorized project records**.
 2. Queue the run. The project PC's manual Capstone app processes one job at a time with Qwen 3.5 27B when **On**. Open the Windows app and turn it On for a planned session. **Off** or Close stops its owned model and queue polling. The website and jobs remain available.
 3. Open the result to compare the draft with the source. Reviewers can save a decision and note according to their role. Accepting your own RFI proposal can update your saved task history. A human still decides whether to submit a formal RFI.
 4. GC managers and subcontractor leads can save an instruction after reviewing their own completed RFI run. Choose **Use saved guidance** when you want a new RFI draft to follow those instructions. Each run records the exact version it used. Private and shared-run guidance stay in separate lists. Archiving an instruction affects future runs.

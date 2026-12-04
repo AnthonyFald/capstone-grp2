@@ -210,7 +210,7 @@
         <p class="field-help" id="daily-text-note" aria-live="polite"></p>
         <div class="record-actions"><button type="button" class="button button-secondary" id="use-daily-json">Use a JSON batch</button></div>
       </fieldset>
-      <label>Record source<select name="dataClassification"><option value="authorized">Authorized project records</option><option value="synthetic">Sample records</option></select></label>
+      <label>Record source<select name="dataClassification"><option value="authorized">Authorized project records</option><option value="synthetic">Training material</option></select></label>
       <label id="authorization-field" class="check" hidden><input type="checkbox" name="authorized">I have permission to process these records in this workspace.</label>
       <label id="share-field" class="check" hidden><input type="checkbox" name="shared">Use my coordination history for this review. GC managers set who can read the submission and its source text.</label>
       <div id="use-guidance-field" class="guidance-option" hidden><label class="check"><input type="checkbox" name="useGuidance" disabled>Use saved guidance</label><p class="field-help" id="use-guidance-note"></p></div>
@@ -273,7 +273,7 @@
       <label id="project-record-import" class="button button-secondary file-button">Import PDF, Word, or text<input type="file" accept=".pdf,.docx,.txt"></label>
       <p id="project-record-import-status" class="field-help" role="status" hidden></p>
       <label id="project-record-visibility" hidden>Record classification<select name="visibility"><option value="project">Standard</option><option value="restricted">Restricted</option></select></label>
-      <label>Record source<select name="dataClassification"><option value="authorized">Authorized project record</option><option value="synthetic">Sample record</option></select></label>
+      <label>Record source<select name="dataClassification"><option value="authorized">Authorized project record</option><option value="synthetic">Training material</option></select></label>
       <label id="project-record-authorization" class="check" hidden><input type="checkbox" name="authorized">I have permission to store this record in this project.</label>
       <p class="field-help">You and GC managers can read this record. A GC manager can grant access to other people or roles.</p>
       <p class="form-error" role="alert" hidden></p><button type="submit" class="button button-primary wide">Save project record</button>
