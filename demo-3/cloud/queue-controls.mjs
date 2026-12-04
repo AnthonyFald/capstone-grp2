@@ -44,3 +44,23 @@ export async function swapQueueSlots(db, first, second) {
     .bind(first.id,second.id,first.id,first.slot,second.id,second.slot).run();
   return result.meta?.changes===2;
 }
+
+export async function reorderQueueSlots(db, items, user, manager) {
+  // Permute only the slots these waiting jobs already occupy, including when
+  // another project's work is interleaved. Verify the snapshot in the same write.
+  const slots = items.map(item => item.slot).sort();
+  const values = items.map(() => '(?,?,?)').join(',');
+  const bindings = items.flatMap((item,i) => [item.id,item.slot,slots[i]]);
+  const result = await db.prepare(`WITH requested(id,previous,next) AS (VALUES ${values}),
+    verified AS MATERIALIZED (
+      SELECT COUNT(*) AS matches FROM requested r JOIN jobs j ON j.id=r.id
+      JOIN client_runs cr ON cr.job_id=j.id
+      WHERE j.status='queued' AND ${queueSlot('j')}=r.previous AND cr.project_id=?
+      AND (cr.user_id=? OR (cr.shared=1 AND ?=1))
+    )
+    INSERT INTO client_queue_order(job_id,slot)
+    SELECT id,next FROM requested WHERE (SELECT matches FROM verified)=?
+    ON CONFLICT(job_id) DO UPDATE SET slot=excluded.slot`)
+    .bind(...bindings,user.project_id,user.id,Number(manager),items.length).run();
+  return result.meta?.changes===items.length;
+}

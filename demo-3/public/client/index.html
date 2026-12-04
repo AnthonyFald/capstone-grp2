@@ -87,7 +87,16 @@
       </section>
       <section class="panel queue-panel" id="processing-queue" aria-labelledby="queue-heading" tabindex="-1">
         <div class="section-title"><div><h2 id="queue-heading">Processing queue</h2><p id="queue-summary" role="status"></p></div><div class="actions"><span id="runner-status" class="badge"></span><button type="button" class="button button-secondary" id="queue-toggle" hidden>Pause processing</button></div></div>
+        <div class="queue-priority actions" id="queue-priority" hidden>
+          <select id="priority-kind" aria-label="Review type to prioritize">
+            <option value="">Choose a review type</option><option value="daily">Daily reports</option>
+            <option value="meeting">Meeting notes</option><option value="rfi">RFI coordination</option>
+          </select>
+          <button class="button button-secondary" type="button" id="prioritize-kind" disabled>Move to front</button>
+        </div>
+        <span class="sr-only" id="queue-drag-help">Drag to reorder. With a keyboard, press Space to pick up, use the arrow keys to move, and press Space to drop or Escape to cancel.</span>
         <div id="queued-runs"></div>
+        <span class="sr-only" id="queue-announcement" role="status"></span>
         <details id="stopped-submissions" hidden><summary>Unfinished submissions</summary><div id="stopped-runs"></div></details>
       </section>
       <div class="workspace-grid">
@@ -165,6 +174,13 @@
       <p id="intake-note" class="field-help"></p><p class="form-error" role="alert" hidden></p>
       <button type="submit" class="button button-primary wide">Add to review queue <span aria-hidden="true">→</span></button>
     </form>
+  </dialog>
+
+  <dialog id="queue-remove-dialog" class="narrow-dialog" aria-labelledby="queue-remove-heading" aria-describedby="queue-remove-description">
+    <h2 id="queue-remove-heading">Remove from queue?</h2>
+    <p id="queue-remove-description"></p>
+    <div class="actions"><button type="button" class="button button-secondary" data-close="queue-remove-dialog" autofocus>Keep in queue</button>
+      <button type="button" class="button queue-delete-confirm" id="confirm-remove">Remove from queue</button></div>
   </dialog>
 
   <dialog id="result-dialog" aria-labelledby="result-heading">

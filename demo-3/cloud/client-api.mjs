@@ -1,4 +1,4 @@
-import {withQueueSchema,queueSlot,setQueuePaused,swapQueueSlots} from './queue-controls.mjs';
+import {withQueueSchema,queueSlot,setQueuePaused,swapQueueSlots,reorderQueueSlots} from './queue-controls.mjs';
 import {applyConsolidation, combinedDocuments, emptyBoard, validateBoardCapacity} from './consolidation.mjs';
 import {publicBoard, readFrozenBoard} from './board-api.mjs';
 import {saveDrawing, openDrawing} from './drawings.mjs';
@@ -400,6 +400,17 @@ async function queueAction(request, db, user, tools) {
   if (body.action==='pause' || body.action==='resume') {
     if (!manager) fail(403,'forbidden','Only the GC manager can pause or resume this project.');
     await setQueuePaused(db,user.project_id,body.action==='pause');
+    return tools.reply({ok:true});
+  }
+  if (body.action==='reorder') {
+    const items = body.items;
+    if (!Array.isArray(items) || items.length<2 || items.length>20 ||
+        items.some(item => typeof item?.id!=='string' || !item.id || item.id.length>128 ||
+          typeof item.slot!=='string' || !item.slot || item.slot.length>256) ||
+        new Set(items.map(item => item.id)).size!==items.length || new Set(items.map(item => item.slot)).size!==items.length)
+      fail(400,'invalid_order','Choose distinct waiting submissions to reorder.');
+    const updated = await withQueueSchema(db, () => reorderQueueSlots(db,items,user,manager));
+    if (!updated) fail(409,'queue_changed','The queue changed. Check the updated order and try again.');
     return tools.reply({ok:true});
   }
   const manageable = async id => {
