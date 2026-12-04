@@ -109,6 +109,9 @@ test('a returned draft can be edited, reopened and accepted onto the board witho
   const original = consolidation(claim);
   await complete(s,token,claim,original);
   assertStatus(await post('/review',{decision:'revise',notes:'Name the opening.'}),201);
+  const returned = (await s.client('/dashboard',{cookie})).data.runs[0];
+  assert.equal(returned.changesRequested,true);
+  assert.equal(returned.acceptedAt,null);
   assertStatus(await s.client(path+'/draft',{cookie:outsider.cookie,body:edit}),404);
   assertStatus(await post('/draft',{version:0,edits:[{index:0,key:'sourceQuote',value:'Other evidence.'}]}),400);
   assertStatus(await post('/draft',edit),200);
@@ -117,11 +120,13 @@ test('a returned draft can be edited, reopened and accepted onto the board witho
   assertStatus(await post('/review',{version:0,decision:'accept'}),409);
   const updated = assertStatus(await s.client(path,{cookie}),200).data.run;
   assert.equal(updated.canReview,true);
+  assert.equal(updated.changesRequested,false);
   assert.equal(updated.result.items[0].title,edit.edits[0].value);
   assert.equal(updated.originalResult.items[0].title,original.items[0].title);
   assert.equal(updated.result.items[0].sourceQuote,original.items[0].sourceQuote);
   assertStatus(await post('/review',{version:1,decision:'accept',notes:'Verified.'}),201);
   const dashboard = assertStatus(await s.client('/dashboard',{cookie}),200).data;
+  assert.ok(Date.parse(dashboard.runs[0].acceptedAt));
   assert.equal(dashboard.board.tasks[0].title,edit.edits[0].value);
   assertStatus(await post('/draft',{version:1,edits:[]}),409);
 });

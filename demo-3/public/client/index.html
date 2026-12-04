@@ -14,15 +14,14 @@
   <header class="site-header">
     <a class="brand" href="#home" aria-label="Field Office home"><span class="brand-mark" aria-hidden="true"></span><span>Field Office</span></a>
     <nav class="top-nav" id="workspace-nav" aria-label="Workspace navigation" hidden>
-      <a id="workspace-link" href="#workspace" hidden>Overview</a>
-      <button type="button" data-jump="processing-queue">Processing queue</button>
-      <button type="button" data-jump="review-workspace">Reviews</button>
-      <button type="button" data-jump="project-records">Project library</button>
-      <button type="button" data-jump="drawing-library">Floor plans</button>
+      <a href="#upload" data-page-link="upload">Upload &amp; queue <span id="nav-queue-count"></span></a>
+      <a href="#reviews" data-page-link="reviews">Reviews <span id="nav-review-count"></span></a>
+      <a href="#completed" data-page-link="completed">Completed <span id="nav-completed-count"></span></a>
+      <a href="#library" data-page-link="library">Project library</a>
     </nav>
     <div class="header-actions"><a id="header-signin" class="button button-quiet" href="#signin">Sign in</a><button type="button" id="signout" class="button button-quiet" hidden>Sign out</button></div>
   </header>
-  <main id="main">
+  <main id="main" tabindex="-1">
     <div id="global-message" class="notice global-message" role="status" hidden></div>
     <section id="home" class="landing view" aria-labelledby="home-heading">
       <div class="entry-layout">
@@ -77,8 +76,10 @@
         <div><p id="project-role" class="kicker"></p><h1 id="project-heading"></h1><p id="workspace-intro" class="lead"></p></div>
         <div class="actions"><button type="button" class="button button-secondary" id="rename-project" hidden>Rename project</button><button type="button" class="button button-secondary" id="refresh">Refresh</button><button type="button" class="button button-primary" id="invite-button" hidden>Invite teammate</button></div>
       </div>
+      <div data-pages="upload" hidden>
       <section id="start-workflows" class="workflow-section workspace-workflows" aria-labelledby="start-heading">
-        <h2 id="start-heading">New review</h2>
+        <h2 id="start-heading" tabindex="-1">Upload for review</h2>
+        <p class="page-help">Choose a review type to upload files or paste text. Follow processing in the queue below. For drawing PDFs, open <a href="#drawings">Floor plans</a>.</p>
         <div class="workflow-grid">
           <button type="button" class="workflow-card workflow-launch" data-workflow="rfi"><span class="tool-icon request" aria-hidden="true"></span><span><strong>RFI coordination</strong><small>Check a request against its references</small></span><span class="launch-plus" aria-hidden="true">+</span></button>
           <button type="button" class="workflow-card workflow-launch" data-workflow="daily"><span class="tool-icon report" aria-hidden="true"></span><span><strong>Daily reports</strong><small>Compare field updates across dates</small></span><span class="launch-plus" aria-hidden="true">+</span></button>
@@ -86,7 +87,7 @@
         </div>
       </section>
       <section class="panel queue-panel" id="processing-queue" aria-labelledby="queue-heading" tabindex="-1">
-        <div class="section-title"><div><h2 id="queue-heading">Processing queue</h2><p id="queue-summary" role="status"></p></div><div class="actions"><span id="runner-status" class="badge"></span><button type="button" class="button button-secondary" id="queue-toggle" hidden>Pause processing</button></div></div>
+        <div class="section-title"><div><h2 id="queue-heading" tabindex="-1">Processing queue</h2><p id="queue-summary" role="status"></p></div><div class="actions"><span id="runner-status" class="badge"></span><button type="button" class="button button-secondary" id="queue-toggle" hidden>Pause processing</button></div></div>
         <div class="queue-priority actions" id="queue-priority" hidden>
           <select id="priority-kind" aria-label="Review type to prioritize">
             <option value="">Choose a review type</option><option value="daily">Daily reports</option>
@@ -98,10 +99,15 @@
         <div id="queued-runs"></div>
         <span class="sr-only" id="queue-announcement" role="status"></span>
         <details id="stopped-submissions" hidden><summary>Unfinished submissions</summary><div id="stopped-runs"></div></details>
+        <a class="text-link queue-next" href="#reviews">Open reviews</a>
       </section>
-      <div class="workspace-grid">
+      </div>
+      <nav class="library-switch" aria-label="Library sections" data-pages="library drawings" hidden>
+        <a href="#library">Source records</a><a href="#drawings">Floor plans</a>
+      </nav>
+      <div data-pages="reviews completed" class="page-panel" hidden>
         <section class="panel run-panel" id="review-workspace" aria-labelledby="runs-heading" tabindex="-1">
-          <div class="section-title"><div><h2 id="runs-heading">Reviews</h2><p>Open a completed draft to check its sources and record your review. Newest completions appear first.</p></div></div>
+          <div class="section-title"><div><h2 id="runs-heading" tabindex="-1">Reviews</h2><p id="runs-description"></p></div></div>
           <div id="review-tabs" class="review-tabs" role="tablist" aria-label="Review type">
             <button type="button" role="tab" id="tab-all" aria-controls="runs" aria-selected="true" tabindex="0" data-review-kind="all">All<span></span></button>
             <button type="button" role="tab" id="tab-rfi" aria-controls="runs" aria-selected="false" tabindex="-1" data-review-kind="rfi">RFI coordination<span></span></button>
@@ -111,8 +117,10 @@
           <p id="review-counts" class="field-help" role="status"></p>
           <div id="runs" role="tabpanel" aria-labelledby="tab-all" tabindex="0"></div>
         </section>
+      </div>
+      <div data-pages="library" hidden>
         <section id="project-records" class="panel library-panel" aria-labelledby="project-records-heading" tabindex="-1">
-          <div class="section-title"><div><h2 id="project-records-heading">Project library</h2><p>Find source documents, follow-up tasks, and project deadlines. Use New review to send records for processing.</p><p id="library-count" role="status"></p></div><button type="button" class="button button-secondary" id="add-project-record" hidden>Add record</button></div>
+          <div class="section-title"><div><h2 id="project-records-heading" tabindex="-1">Source records</h2><p>Find construction documents, follow-up tasks, and project deadlines.</p><p id="library-count" role="status"></p></div><button type="button" class="button button-secondary" id="add-project-record" hidden>Add record</button></div>
           <div class="library-filters">
             <input type="search" id="library-search" aria-label="Search record titles" placeholder="Search titles or record IDs">
             <select id="library-kind" aria-label="Filter by record type">
@@ -122,12 +130,13 @@
           <div id="project-record-groups"></div>
         </section>
       </div>
-      <section id="drawing-library" class="panel project-board" aria-labelledby="drawing-heading" tabindex="-1">
-        <div class="section-title"><div><h2 id="drawing-heading">Floor plans</h2><p>Original PDFs for project reference. Open a sheet to inspect its markups.</p></div>
+      <section data-pages="drawings" hidden id="drawing-library" class="panel project-board" aria-labelledby="drawing-heading" tabindex="-1">
+        <div class="section-title"><div><h2 id="drawing-heading" tabindex="-1">Floor plans</h2><p>Original PDFs for project reference. Open a sheet to inspect its markups.</p></div>
           <label id="drawing-upload" class="button button-secondary file-button" hidden>Upload drawings<input id="drawing-files" type="file" accept=".pdf,application/pdf" multiple></label></div>
         <p class="field-help" id="drawing-status" role="status"></p>
         <ul class="board-list" id="drawing-list"></ul>
       </section>
+      <div data-pages="completed" hidden>
       <section id="project-board" class="panel project-board" aria-labelledby="board-heading" hidden>
         <div class="section-title"><div><h2 id="board-heading">Reviewed work</h2><p>Tasks retained in your workspace after review.</p></div></div>
         <ul id="board-list" class="board-list"></ul>
@@ -140,6 +149,7 @@
         <div class="section-title"><div><h2 id="saved-guidance-heading">Saved RFI guidance</h2><p>Choose whether to use these instructions when starting a review.</p></div></div>
         <div id="guidance-lists"></div>
       </section>
+      </div>
     </section>
 
   </main>

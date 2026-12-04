@@ -76,10 +76,48 @@ async function api(path, body) {
   return data;
 }
 
+const pageTitles = {upload:'Upload & queue',reviews:'Reviews',completed:'Completed work',library:'Source records',drawings:'Floor plans'};
+const pageLinks = [...document.querySelectorAll('[data-page-link]')];
+const pageSections = [...document.querySelectorAll('[data-pages]')];
+let currentPage = '';
+const requestedPage = () => Object.hasOwn(pageTitles,location.hash.slice(1)) ? location.hash.slice(1) : '';
+
+function workspacePage() {
+  const {capabilities,runs} = state.dashboard;
+  const hasQueue = capabilities?.submit !== false || arr(runs).some(run => run.status!=='completed');
+  const page = requestedPage();
+  if (page && (page!=='upload' || hasQueue)) return page;
+  return hasQueue ? 'upload' : 'library';
+}
+
+function showWorkspacePage() {
+  const page = workspacePage();
+  const changed = page!==currentPage;
+  if (changed && currentPage==='upload') queueList.reset();
+  currentPage = page;
+  for (const group of pageSections) group.hidden = !group.dataset.pages.split(' ').includes(page);
+  for (const link of pageLinks) {
+    const active = link.dataset.pageLink===(page==='drawings' ? 'library' : page);
+    if (active) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const link of document.querySelectorAll('.library-switch a')) {
+    if (link.hash==='#'+page) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  document.title = pageTitles[page]+' | '+state.dashboard.project.name+' | Field Office';
+  if (changed) {
+    const heading = {upload:state.dashboard.capabilities?.submit===false ? 'queue-heading' : 'start-heading',reviews:'runs-heading',completed:'runs-heading',library:'project-records-heading',drawings:'drawing-heading'}[page];
+    $('runs-heading').textContent = page==='completed' ? 'Completed work' : 'Reviews';
+    $(heading).focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+}
+
 function currentView() {
   const route = location.hash.slice(1);
   if (state.dashboard) return 'workspace';
-  if (!staticLanding && (route === 'signin' || route === 'signup')) return 'auth';
+  if (!staticLanding && (route === 'signin' || route === 'signup' || requestedPage() || route==='workspace')) return 'auth';
   return 'home';
 }
 function paintRoute() {
@@ -88,9 +126,10 @@ function paintRoute() {
   $('header-signin').hidden = Boolean(state.dashboard);
   $('signout').hidden = !state.dashboard;
   $('workspace-nav').hidden = !state.dashboard;
-  $('workspace-link').hidden = !state.dashboard;
-  if (selected === 'workspace') $('workspace-link').setAttribute('aria-current', 'page');
-  else $('workspace-link').removeAttribute('aria-current');
+  if (selected!=='workspace') {
+    currentPage = '';
+    document.title = 'Field Office';
+  }
   if (selected === 'auth') {
     const signup = location.hash === '#signup';
     $('auth-heading').textContent = signup ? 'Create an account' : 'Sign in';
@@ -102,18 +141,16 @@ function paintRoute() {
       else $(id).removeAttribute('aria-current');
     }
   }
-  if (selected === 'workspace') paintDashboard();
+  if (selected === 'workspace') {
+    showWorkspacePage();
+    paintDashboard();
+  }
   scheduleRefresh();
 }
-const jumpLinks = Array.from(document.querySelectorAll('[data-jump]'));
-for (const link of jumpLinks) {
-  link.addEventListener('click', () => {
-    const section = $(link.dataset.jump);
-    if (!state.dashboard || !section || section.hidden) return;
-    section.focus({preventScroll:true});
-    section.scrollIntoView({block:'start'});
-  });
-}
+document.querySelector('.skip').addEventListener('click',event => {
+  event.preventDefault();
+  $('main').focus();
+});
 function navigate(route) {
   if (location.hash === '#' + route) paintRoute();
   else location.hash = route;
@@ -159,7 +196,7 @@ function authForm(form, path, payload) {
       form.reset();
       syncSignup();
       await refreshDashboard();
-      if (state.dashboard) navigate('workspace');
+      if (state.dashboard) navigate(requestedPage() || 'workspace');
       else formError(form, 'Sign-in could not be confirmed. Please try again.');
     } catch (error) {
       formError(form, error.message);
@@ -202,7 +239,7 @@ $('signout').addEventListener('click', async () => {
     await api('/logout', {});
     state.dashboard = null;
     queueList.reset();
-    selectedReviewKind = 'all';
+    reviewKinds.reviews = reviewKinds.completed = 'all';
     for (const id of ['runs','queued-runs','stopped-runs']) $(id).replaceChildren();
     $('board-list').replaceChildren();
     $('shared-board-list').replaceChildren();
@@ -228,27 +265,26 @@ function paintDashboard() {
   $('project-heading').textContent = project.name;
   $('rename-project').hidden = !capabilities?.invite;
   $('drawing-upload').hidden = !(capabilities?.invite || user.role === 'architect');
-  const drawings = arr(state.dashboard.drawings);
-  $('drawing-list').replaceChildren(...drawings.map(drawing => {
-    const item = element('li', null, 'run-row');
-    const link = drawingLink(drawing);
-    item.append(link, element('span', (drawing.size / 1048576).toFixed(1) + ' MB', 'field-help'));
-    return item;
-  }));
-  if (!drawings.length) $('drawing-list').append(element('li','No drawings uploaded yet.'));
+  if (currentPage==='drawings') {
+    const drawings = arr(state.dashboard.drawings);
+    $('drawing-list').replaceChildren(...drawings.map(drawing => {
+      const item = element('li', null, 'run-row');
+      const link = drawingLink(drawing);
+      item.append(link, element('span', (drawing.size / 1048576).toFixed(1) + ' MB', 'field-help'));
+      return item;
+    }));
+    if (!drawings.length) $('drawing-list').append(element('li','No drawings uploaded yet.'));
+  }
   $('workspace-intro').textContent = user.name;
   $('invite-button').hidden = !capabilities?.invite;
   $('start-workflows').hidden = !canSubmit;
   $('processing-queue').hidden = !canSubmit && !arr(runs).length;
-  $('review-workspace').hidden = !canSubmit && !arr(runs).length;
-  for (const link of jumpLinks) {
-    const section = $(link.dataset.jump);
-    link.hidden = !section || section.hidden;
-  }
+  pageLinks.find(link => link.dataset.pageLink==='upload').hidden = !canSubmit && !arr(runs).some(run => run.status!=='completed');
   const available = runner?.online === true;
   $('runner-status').className = 'badge ' + (available ? 'online' : 'waiting');
   $('runner-status').textContent = available ? 'Review service online' : 'Review service offline';
   const waiting = arr(runs).filter(run => active(run.status));
+  $('nav-queue-count').textContent = waiting.length;
   const paused = state.dashboard.queuePaused;
   const toggle = $('queue-toggle');
   toggle.hidden = !capabilities?.invite;
@@ -259,21 +295,23 @@ function paintDashboard() {
     ? [running + ' processing', (waiting.length - running) + ' waiting', available ? '' : 'Waiting submissions resume when the service is online.'].filter(Boolean).join(' · ')
     : 'No submissions are waiting or processing.';
   const ordered = waiting.sort((a,b) => Number(b.status==='running') - Number(a.status==='running') || ((a.slot || a.createdAt) < (b.slot || b.createdAt) ? -1 : 1));
-  queueList.render(ordered, Boolean(capabilities?.invite), queueBusy);
+  if (currentPage==='upload') queueList.render(ordered, Boolean(capabilities?.invite), queueBusy);
   const stopped = arr(runs).filter(run => !active(run.status) && run.status !== 'completed');
   $('stopped-submissions').hidden = !stopped.length;
   $('stopped-runs').replaceChildren(...stopped.map(runRow));
-  for (const [records, section, list] of [[board, 'project-board', 'board-list'], [sharedBoard, 'shared-board', 'shared-board-list']]) {
-    const tasks = arr(records?.tasks);
-    $(section).hidden = !tasks.length;
-    $(list).replaceChildren(...tasks.map(task => {
-      const item = element('li');
-      item.append(workflowLabel('rfi'),element('strong', task.title), element('span', [task.type === 'group' ? 'Task group' : (task.status === 'resolved' ? 'Reviewed answer' : 'Open task'), task.requirement].filter(Boolean).join(' · ')));
-      return item;
-    }));
+  if (currentPage==='completed') {
+    for (const [records, section, list] of [[board, 'project-board', 'board-list'], [sharedBoard, 'shared-board', 'shared-board-list']]) {
+      const tasks = arr(records?.tasks);
+      $(section).hidden = !tasks.length;
+      $(list).replaceChildren(...tasks.map(task => {
+        const item = element('li');
+        item.append(workflowLabel('rfi'),element('strong', task.title), element('span', [task.type === 'group' ? 'Task group' : (task.status === 'resolved' ? 'Reviewed answer' : 'Open task'), task.requirement].filter(Boolean).join(' · ')));
+        return item;
+      }));
+    }
+    paintSavedGuidance(guidance);
   }
-  paintSavedGuidance(guidance);
-  paintProjectRecords(projectRecords, capabilities);
+  if (currentPage==='library') paintProjectRecords(projectRecords, capabilities);
   if ($('intake-dialog').open) syncGuidanceOption();
   paintRuns();
 }
@@ -554,30 +592,46 @@ $('queue-toggle').addEventListener('click', () => {
   manageQueue({action:paused ? 'resume' : 'pause'});
 });
 const reviewTabs = [...$('review-tabs').querySelectorAll('[role="tab"]')];
-let selectedReviewKind = 'all';
+const reviewKinds = {reviews:'all',completed:'all'};
+
+function draftStatus(run) {
+  if (run.acceptedAt) return 'Accepted';
+  if (run.changesRequested) return 'Changes requested';
+  return statuses[run.status] || 'Pending';
+}
 
 function runRow(run) {
   const row = element('article', null, 'run-row');
   const heading = element('div');
   const scope = run.shared ? 'Shared with GC reviewers' : 'Private';
   const submitter = typeof run.submittedBy === 'string' ? run.submittedBy : run.submittedBy?.name;
-  heading.append(workflowLabel(run.kind),element('h3', run.title), element('p', [submitter, scope, shortDate(run.completedAt || run.createdAt)].filter(Boolean).join(' · ')));
+  heading.append(workflowLabel(run.kind),element('h3', run.title), element('p', [submitter, scope, shortDate(run.acceptedAt || run.completedAt || run.createdAt)].filter(Boolean).join(' · ')));
   const controls = element('div', null, 'actions');
-  const label = run.status === 'completed' ? (run.reviewed && !run.canReview ? 'View review' : 'Open draft') : 'View status';
+  const label = run.status === 'completed' ? (run.acceptedAt ? 'View document' : 'Open draft') : 'View status';
   if (active(run.status)) {
     const status = button(statuses[run.status], () => openRun(run.id), 'queue-status badge ' + run.status);
     status.title = 'View status for ' + run.title;
     status.setAttribute('aria-label', statuses[run.status] + '. ' + status.title);
     controls.append(status);
-  } else controls.append(badge(run.reviewed && !run.canReview ? 'Reviewed' : statuses[run.status] || 'Pending', run.status), button(label, () => openRun(run.id), 'button-quiet'));
+  } else controls.append(badge(draftStatus(run), run.changesRequested && !run.acceptedAt ? 'waiting' : run.status), button(label, () => openRun(run.id), 'button-quiet'));
   row.append(heading, controls);
   return row;
 }
 
 function paintRuns() {
-  const completed = arr(state.dashboard?.runs).filter(run => run.status === 'completed')
-    .sort((a,b) => (b.completedAt || b.createdAt).localeCompare(a.completedAt || a.createdAt) || b.id.localeCompare(a.id));
-  const matches = completed.filter(run => selectedReviewKind === 'all' || run.kind === selectedReviewKind);
+  const processed = arr(state.dashboard?.runs).filter(run => run.status==='completed');
+  const acceptedCount = processed.filter(run => run.acceptedAt).length;
+  $('nav-completed-count').textContent = acceptedCount;
+  $('nav-review-count').textContent = processed.length-acceptedCount;
+  if (!(currentPage in reviewKinds)) return;
+  const archive = currentPage==='completed';
+  const selectedReviewKind = reviewKinds[currentPage];
+  const date = run => run.acceptedAt || run.completedAt || run.createdAt;
+  const completed = processed.filter(run => Boolean(run.acceptedAt)===archive)
+    .sort((a,b) => date(b).localeCompare(date(a)) || b.id.localeCompare(a.id));
+  const matches = completed.filter(run => selectedReviewKind==='all' || run.kind===selectedReviewKind);
+  $('runs-description').textContent = archive ? 'Reopen accepted documents, check their sources, and find tasks saved from RFI reviews below.' :
+    'Check the sources, edit a draft, and record your decision. Accepted documents move to Completed.';
   for (const tab of reviewTabs) {
     const kind = tab.dataset.reviewKind;
     const selected = selectedReviewKind === kind;
@@ -587,16 +641,17 @@ function paintRuns() {
   }
   const counts = $('review-counts');
   counts.hidden = !matches.length;
-  counts.textContent = matches.filter(run => run.canReview).length + ' ready for your review · ' + matches.filter(run => run.reviewed).length + ' reviewed';
+  counts.textContent = matches.length + (archive ? ' accepted' : ' awaiting acceptance') + ' · Newest first';
   const panel = $('runs');
   panel.setAttribute('aria-labelledby','tab-'+selectedReviewKind);
   panel.replaceChildren(...matches.map(runRow));
-  if (!matches.length) panel.append(element('p', selectedReviewKind === 'all' ? 'Completed reviews will appear here.' : 'No completed reviews in this category yet.', 'field-help'));
+  if (!matches.length) panel.append(element('p', archive ? 'No accepted documents in this view yet.' :
+    'No drafts in this view. New drafts appear here when processing finishes.', 'field-help'));
 }
 
 for (const [i,tab] of reviewTabs.entries()) {
   tab.addEventListener('click', () => {
-    selectedReviewKind = tab.dataset.reviewKind;
+    reviewKinds[currentPage] = tab.dataset.reviewKind;
     paintRuns();
   });
   tab.addEventListener('keydown', event => {
@@ -1117,7 +1172,7 @@ function renderRun(data, editing = false) {
   $('result-kicker').textContent = kinds[run.kind]?.label.toUpperCase() || 'RUN RESULTS';
   const root = $('result-body');
   const detail = element('p', [shortDate(run.createdAt), run.shared ? 'Shared with GC reviewers' : 'Private'].filter(Boolean).join(' · '), 'result-summary');
-  root.replaceChildren(badge(run.reviewed && !run.canReview ? 'Reviewed' : statuses[run.status] || 'Pending', run.status), detail);
+  root.replaceChildren(badge(draftStatus(run), run.changesRequested && !run.acceptedAt ? 'waiting' : run.status), detail);
   if (run.useGuidance) {
     const version = Number.isInteger(run.guidanceVersion) ? ` · Version ${run.guidanceVersion}` : '';
     root.append(element('p', 'Saved guidance selected' + version, 'field-help'));
@@ -1161,6 +1216,12 @@ function renderRun(data, editing = false) {
   if (review) {
     const receipt = element('section', null, 'review-receipt');
     receipt.append(element('h3', review.decision === 'accept' ? 'Latest review · Accepted' : 'Latest review · Changes requested'), element('p', review.notes, 'result-summary'));
+    if (run.acceptedAt && currentPage!=='completed') {
+      const link = element('a','Open completed work','text-link');
+      link.href = '#completed';
+      link.addEventListener('click',() => $('result-dialog').close());
+      receipt.append(link);
+    }
     if (review.applied) receipt.append(element('p', 'Saved to reviewed work.', 'field-help'));
     root.append(receipt);
   }
@@ -1243,7 +1304,10 @@ $('copy-invite').addEventListener('click', async () => {
 });
 
 for (const close of document.querySelectorAll('[data-close]')) close.addEventListener('click', () => $(close.dataset.close).close());
-window.addEventListener('hashchange', paintRoute);
+window.addEventListener('hashchange',() => {
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  paintRoute();
+});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && state.dashboard && currentView() === 'workspace') refreshDashboard({quiet:true});
   else scheduleRefresh();

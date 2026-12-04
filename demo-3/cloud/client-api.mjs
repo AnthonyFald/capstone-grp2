@@ -227,6 +227,7 @@ function runView(row, user) {
     createdAt:row.created_at,completedAt:row.completed_at,
     shared:!!row.shared,owner,submittedBy:row.submitted_by,
     reviewed:!!row.review_id && (!row.draft_at || row.review_at>=row.draft_at),timings:parse(row.timings_json),
+    acceptedAt:row.accepted_at || null, changesRequested:row.review_decision==='revise' && (!row.draft_at || row.review_at>=row.draft_at),
     draftVersion:row.draft_version || 0,
     canReview:reviewDecisions.length>0,reviewDecisions,
     canShare:owner&&!!row.shareable&&share,
@@ -243,7 +244,7 @@ function reviewView(row) {
   return row?.review_id ? {decision:row.review_decision,notes:row.review_notes,metrics:parse(row.metrics_json,{}),createdAt:row.review_at,applied:!!row.review_applied} : null;
 }
 
-const runFields = 'j.id,j.title,j.kind,j.status,j.stage,j.created_at,j.completed_at,j.timings_json,j.lesson_release_id,j.lesson_version,cr.user_id,cr.project_id,cr.shared,cr.shareable,u.name AS submitted_by,e.id AS review_id,e.metrics_json,e.decision AS review_decision,e.notes AS review_notes,e.created_at AS review_at,e.applied AS review_applied,EXISTS(SELECT 1 FROM client_guidance g WHERE g.source_job_id=j.id) AS saved_guidance';
+const runFields = `j.id,j.title,j.kind,j.status,j.stage,j.created_at,j.completed_at,j.timings_json,j.lesson_release_id,j.lesson_version,cr.user_id,cr.project_id,cr.shared,cr.shareable,u.name AS submitted_by,e.id AS review_id,e.metrics_json,e.decision AS review_decision,e.notes AS review_notes,e.created_at AS review_at,e.applied AS review_applied,EXISTS(SELECT 1 FROM client_guidance g WHERE g.source_job_id=j.id) AS saved_guidance,(SELECT MAX(a.created_at) FROM client_evaluations a WHERE a.job_id=j.id AND a.decision='accept') AS accepted_at`;
 const ownReview = "COALESCE(d.version,0) AS draft_version,d.updated_at AS draft_at,EXISTS(SELECT 1 FROM client_evaluations WHERE job_id=j.id AND reviewer_id=? AND (decision='accept' OR d.updated_at IS NULL OR created_at>=d.updated_at)) AS own_review";
 const runTables = 'FROM client_runs cr JOIN jobs j ON j.id=cr.job_id JOIN client_users u ON u.id=cr.user_id LEFT JOIN client_draft_edits d ON d.job_id=j.id ' + latestEvaluation;
 
@@ -266,7 +267,7 @@ async function readWithDrafts(db, read) {
 }
 
 async function getRun(db, user, runId) {
-  const row = await readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+",d.edits_json,(SELECT name FROM client_users WHERE id=d.editor_id) AS editor_name,EXISTS(SELECT 1 FROM client_evaluations WHERE job_id=j.id AND decision='accept') AS accepted,j.payload_json,j.result_json,j.provenance_json,j.lesson_snapshot_json "+runTables+' WHERE j.id=? AND '+access).bind(user.id,runId,...accessParams(user)).first());
+  const row = await readWithDrafts(db, () => db.prepare('SELECT '+runFields+','+ownReview+",d.edits_json,(SELECT name FROM client_users WHERE id=d.editor_id) AS editor_name,j.payload_json,j.result_json,j.provenance_json,j.lesson_snapshot_json "+runTables+' WHERE j.id=? AND '+access).bind(user.id,runId,...accessParams(user)).first());
   if (!row) fail(404,'not_found','This run is unavailable.');
   return row;
 }
@@ -512,7 +513,7 @@ const currentDraftVersion = 'COALESCE((SELECT version FROM client_draft_edits WH
 async function saveDraft(request, db, user, runId, tools) {
   const row = await getRun(db,user,runId);
   if (!capabilitiesFor(user).respond) fail(403,'forbidden','Your role cannot edit drafts.');
-  if (row.status!=='completed' || row.accepted) fail(409,'draft_closed','Only completed, unaccepted drafts can be edited.');
+  if (row.status!=='completed' || row.accepted_at) fail(409,'draft_closed','Only completed, unaccepted drafts can be edited.');
   const body = await tools.body(request);
   const options = new Map(draftFields(row.kind,parse(row.result_json)).map(field=>[field.index+'/'+field.key,field]));
   if (!Array.isArray(body.edits) || body.edits.length>options.size || json(body.edits).length>80000) fail(400,'invalid_edits','Choose valid draft fields.');
@@ -618,7 +619,7 @@ export async function handleClient(request, env, route, tools) {
       const guidance = row.user_id===user.id ? parse(row.lesson_snapshot_json,[]).map(lesson=>({id:lesson.id,text:lesson.text,version:lesson.version,createdAt:lesson.approvedAt})) : [];
       const original = parse(row.result_json);
       const result = row.draft_version ? applyDraftEdits(row.kind,original,parse(row.edits_json)) : original;
-      return tools.reply({run:{...runView(row,user),payload:parse(row.payload_json),result,originalResult:row.draft_version ? original : null,canEdit:row.status==='completed' && !!original && !row.accepted && capabilitiesFor(user).respond,editedBy:row.editor_name,provenance,guidance},review:reviewView(row)});
+      return tools.reply({run:{...runView(row,user),payload:parse(row.payload_json),result,originalResult:row.draft_version ? original : null,canEdit:row.status==='completed' && !!original && !row.accepted_at && capabilitiesFor(user).respond,editedBy:row.editor_name,provenance,guidance},review:reviewView(row)});
     }
     if (method==='POST' && action==='share') return shareRun(request,db,user,runId,tools);
     if (method==='POST' && action==='review') return reviewRun(request,db,user,runId,tools);
