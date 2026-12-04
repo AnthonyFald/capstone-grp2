@@ -148,7 +148,8 @@ test('client signup and sessions are independent of legacy access; invites bind 
   const {code} = assertStatus(await s.client('/invites',{cookie:gc.cookie,body:{email:'trade@example.test',trade:'Electrical'}}),201).data;
   assertStatus(await s.client('/signup',{body:await registration('wrong','sub',{inviteCode:code})}),400);
   assertStatus(await s.client('/signup',{body:await registration('trade','gc',{inviteCode:code})}),400);
-  const trade = await signup(s,'trade','sub',{inviteCode:code});
+  const trade = await signup(s,'trade',undefined,{inviteCode:code,role:undefined});
+  assert.equal(trade.data.user.subrole,'sub_lead');
   assert.equal(trade.data.user.trade,'Electrical');
   assert.equal(trade.data.project.id,gc.data.project.id);
   assert.equal(trade.data.capabilities.share,true);

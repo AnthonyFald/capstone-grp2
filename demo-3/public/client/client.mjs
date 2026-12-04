@@ -10,7 +10,7 @@ const apiRoot = '/api/capstone/v1/client';
 const staticLanding = location.hostname === 'anthonyfald.github.io' || location.pathname.includes('/demo-3/public/client/');
 const hostedWorkspace = 'https://capstone-team2-demo3.capstone-info-492-team-2.workers.dev/client/';
 if (staticLanding) {
-  for (const link of document.querySelectorAll('a[href="#signin"], a[href="#signup"]')) {
+  for (const link of document.querySelectorAll('a[href="#signin"], a[href="#signup"], a[href="#join"]')) {
     link.href = hostedWorkspace + link.getAttribute('href');
   }
 }
@@ -116,6 +116,7 @@ function showWorkspacePage() {
 
 function currentView() {
   const route = location.hash.slice(1);
+  if (!staticLanding && route==='join') return 'auth';
   if (state.dashboard) return 'workspace';
   if (!staticLanding && (route === 'signin' || route === 'signup' || requestedPage() || route==='workspace')) return 'auth';
   return 'home';
@@ -131,12 +132,18 @@ function paintRoute() {
     document.title = 'Field Office';
   }
   if (selected === 'auth') {
+    const joining = location.hash === '#join';
     const signup = location.hash === '#signup';
-    $('auth-heading').textContent = signup ? 'Create an account' : 'Sign in';
-    $('auth-intro').textContent = signup ? 'Start a project or join your team with an invitation.' : 'Enter your details to access your project.';
-    $('signin-form').hidden = signup;
-    $('signup-form').hidden = !signup;
-    for (const [id, selectedTab] of [['signin-tab', !signup], ['signup-tab', signup]]) {
+    const signedIn = Boolean(state.dashboard);
+    $('auth-heading').textContent = joining ? 'Join with an invitation code' : signup ? 'Create an account' : 'Sign in';
+    $('auth-intro').textContent = joining ? 'Use the email your project manager invited. Your code sets your project and role.' :
+      signup ? 'Create your account and start a project.' : 'Enter your details to access your project.';
+    $('join-session').hidden = !(joining && signedIn);
+    if (joining && signedIn) $('join-session').textContent = 'You are signed in as '+state.dashboard.user.email+'. Sign out to use an invitation for a new account.';
+    $('signin-form').hidden = signup || joining;
+    $('signup-form').hidden = signedIn || !(signup || joining);
+    syncSignup();
+    for (const [id, selectedTab] of [['signin-tab', !signup && !joining], ['signup-tab', signup], ['join-tab', joining]]) {
       if (selectedTab) $(id).setAttribute('aria-current', 'page');
       else $(id).removeAttribute('aria-current');
     }
@@ -209,10 +216,10 @@ const signupForm = $('signup-form');
 function syncSignup() {
   const controls = signupForm.elements;
   const family = controls.role.value;
-  const requiresInvitation = family === 'architect';
-  controls.projectMode.options[0].disabled = requiresInvitation;
-  if (requiresInvitation) controls.projectMode.value = 'join';
-  const joining = controls.projectMode.value === 'join';
+  const joining = location.hash==='#join';
+  $('signup-role-field').hidden = joining;
+  controls.role.disabled = joining;
+  $('signup-action').textContent = joining ? 'Join project' : 'Create account';
   $('role-help').textContent = joining ? 'Your invitation determines your role and project permissions.' :
     family === 'sub' ? 'Start a private project as subcontractor lead.' : 'Start a private project as GC manager.';
   $('project-name-field').hidden = joining;
@@ -225,12 +232,11 @@ function syncSignup() {
   controls.trade.disabled = $('trade-field').hidden;
 }
 signupForm.elements.role.addEventListener('change', syncSignup);
-signupForm.elements.projectMode.addEventListener('change', syncSignup);
 authForm($('signin-form'), '/login', form => ({email:String(form.get('email')).trim(),password:form.get('password')}));
 authForm(signupForm, '/signup', form => ({
-  name:String(form.get('name')).trim(),email:String(form.get('email')).trim(),password:form.get('password'),role:form.get('role'),
-  ...(form.get('projectMode') === 'join' ? {inviteCode:String(form.get('inviteCode')).trim()} :
-    {projectName:String(form.get('projectName')).trim(),trade:String(form.get('trade') || '').trim()})
+  name:String(form.get('name')).trim(),email:String(form.get('email')).trim(),password:form.get('password'),
+  ...(form.has('inviteCode') ? {inviteCode:String(form.get('inviteCode')).trim()} :
+    {role:form.get('role'),projectName:String(form.get('projectName')).trim(),trade:String(form.get('trade') || '').trim()})
 }));
 $('signout').addEventListener('click', async () => {
   $('signout').disabled = true;
@@ -249,7 +255,7 @@ $('signout').addEventListener('click', async () => {
     $('library-kind').value = '';
     $('result-body').replaceChildren();
     notice('Signed out.');
-    navigate('home');
+    navigate(location.hash==='#join' ? 'join' : 'home');
   } catch (error) {
     notice(error.message);
   } finally {
@@ -1283,6 +1289,12 @@ inviteForm.addEventListener('submit', async event => {
     const invite = await api('/invites', {email:String(values.get('email')).trim(),trade:String(values.get('trade') || '').trim(),subrole:values.get('subrole')});
     if (!$('invite-dialog').open) return;
     $('invite-value').value = invite.code;
+    const joinURL = new URL('#join', location.href).href;
+    const projectName = state.dashboard.project.name;
+    $('invite-recipient').textContent = 'Invitation for '+values.get('email');
+    $('invite-message').value = 'Join '+projectName+' as '+invite.roleLabel+'. Open '+joinURL+
+      ' and create your account using '+values.get('email')+'.\n\nInvitation code: '+invite.code+
+      '\nExpires '+shortDate(invite.expiresAt)+'.';
     $('invite-expiry').textContent = [invite.roleLabel, invite.expiresAt && 'Expires ' + shortDate(invite.expiresAt)].filter(Boolean).join(' · ');
     $('invite-result').hidden = false;
     inviteForm.hidden = true;
@@ -1292,16 +1304,23 @@ inviteForm.addEventListener('submit', async event => {
     busy(inviteForm, false);
   }
 });
-$('invite-dialog').addEventListener('close', () => { $('invite-value').value = ''; });
-$('copy-invite').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText($('invite-value').value);
-    $('copy-status').textContent = 'Invitation copied.';
-  } catch {
-    $('invite-value').select();
-    $('copy-status').textContent = 'Select and copy the invitation code.';
-  }
+$('invite-dialog').addEventListener('close', () => {
+  $('invite-value').value = '';
+  $('invite-message').value = '';
 });
+for (const [id,field,label] of [['copy-invitation','invite-message','Invitation'],['copy-invite','invite-value','Code']]) {
+  $(id).addEventListener('click', async () => {
+    const source = $(field);
+    try {
+      await navigator.clipboard.writeText(source.value);
+      $('copy-status').textContent = label+' copied.';
+    } catch {
+      source.focus();
+      source.select();
+      $('copy-status').textContent = label+' selected. Copy it to share.';
+    }
+  });
+}
 
 for (const close of document.querySelectorAll('[data-close]')) close.addEventListener('click', () => $(close.dataset.close).close());
 window.addEventListener('hashchange',() => {

@@ -141,12 +141,11 @@ async function signUp(request, env, tools) {
   if (env.CAPSTONE_CLIENT_SIGNUPS === 'closed') fail(403, 'signup_closed', 'New project signups are closed.');
   const db = env.CAPSTONE_DB, body = await tools.body(request);
   const address = email(body.email), name = string(body.name, 'Name', 2, 100), credential = passwordProof(body.passwordProof);
-  const role = body.role;
-  if (!['gc','sub','architect'].includes(role)) fail(400, 'invalid_role', 'Choose your project role.');
+  let role = body.role;
   await throttle(request, db, 'signup', address);
   const at = now(), userId = id('client'), salt = random(16);
   let projectId, projectName, trade = '', invitation = null, codeHash = null;
-  let roleKey = founderRole(role);
+  let roleKey;
   if (typeof body.inviteCode === 'string' && body.inviteCode.trim()) {
     const code = body.inviteCode.trim();
     if (!/^invite_[a-f0-9]{48}$/.test(code)) fail(400, 'invalid_invite', 'Use the invitation from your project manager.');
@@ -154,9 +153,12 @@ async function signUp(request, env, tools) {
     invitation = await db.prepare('SELECT i.*,r.role_key,p.name AS project_name FROM client_invites i JOIN client_projects p ON p.id=i.project_id LEFT JOIN client_invite_roles r ON r.code_hash=i.code_hash WHERE i.code_hash=? AND i.email=? AND i.used_by IS NULL AND i.expires_at>?').bind(codeHash,address,at).first();
     if (!invitation) fail(400, 'invalid_invite', 'This invitation is unavailable for this email address.');
     roleKey = invitation.role_key ?? 'sub_lead';
-    if (memberRoles[roleKey].family!==role) fail(400, 'invalid_invite', 'Choose the role named in your project invitation.');
+    if (role!==undefined && memberRoles[roleKey].family!==role) fail(400, 'invalid_invite', 'Choose the role named in your project invitation.');
+    role = memberRoles[roleKey].family;
     ({project_id:projectId, project_name:projectName, trade} = invitation);
   } else {
+    if (!['gc','sub','architect'].includes(role)) fail(400, 'invalid_role', 'Choose your project role.');
+    roleKey = founderRole(role);
     if (role==='architect') fail(400, 'invite_required', 'Architects need an invitation from a project manager.');
     projectId = id('project');
     projectName = string(body.projectName, 'Project name', 2, 120);
