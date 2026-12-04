@@ -332,3 +332,22 @@ dialog::backdrop { background: #351e3463; backdrop-filter: blur(4px); }
 .library-filters select { flex: 1 1 7rem; min-width: 0; }
 #drawing-list a { overflow-wrap: anywhere; }
 #drawing-status:empty { display: none; }
+
+.team-panel { margin: 1rem 0; }
+#team-tabs { justify-content: flex-start; flex-wrap: wrap; margin: 1rem 0; }
+#team-tabs [aria-pressed=true] { background: #25483c; color: white; }
+.team-list, .team-path ul { padding: 0; list-style: none; }
+.team-list > li { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; padding: .8rem 0; border-bottom: 1px solid #d7d5ce; }
+.team-list li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+.team-panel small { display: block; font-size: .83rem; color: #545e59; }
+.team-path { margin: .65rem 0; border: 1px solid #c7d0c8; border-radius: .75rem; padding: .75rem; }
+.team-path summary { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; cursor: pointer; }
+.team-path summary::before { content: '▸'; }
+.team-path[open] summary::before { content: '▾'; }
+.team-person { background: #edf2ec; border-radius: .45rem; padding: .35rem .65rem; }
+.team-count { margin-inline-start: auto; }
+.team-arrow { color: #47694f; font-size: 1.35rem; }
+.team-item-link { padding: .2rem 0; color: #275746; background: transparent; border: 0; font: inherit; font-weight: 650; text-align: start; text-decoration: underline; cursor: pointer; }
+#team-fields fieldset { margin: .75rem 0; padding: .75rem; border: 1px solid #c7d0c8; border-radius: .5rem; }
+#team-fields .check { display:flex; align-items:center; gap:.5rem; padding:.25rem 0; }
+#team-error:empty, #team-status:empty { display:none; }

@@ -185,3 +185,9 @@ CREATE TABLE IF NOT EXISTS client_drawing_chunks (
   drawing_id TEXT NOT NULL REFERENCES client_drawings(id), position INTEGER NOT NULL,
   content TEXT NOT NULL, PRIMARY KEY(drawing_id,position)
 );
+
+CREATE TABLE IF NOT EXISTS client_item_access (
+  project_id TEXT NOT NULL REFERENCES client_projects(id), item_id TEXT NOT NULL,
+  people TEXT NOT NULL, roles TEXT NOT NULL, version INTEGER NOT NULL,
+  PRIMARY KEY(project_id,item_id)
+);

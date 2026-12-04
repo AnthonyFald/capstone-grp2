@@ -52,6 +52,10 @@ async function inviteTeammate(s, manager, local, family, subrole) {
   return signup(s,local,family,{inviteCode:code});
 }
 
+async function setAccess(s,manager,itemId,people=[],roles=[],version=0) {
+  return s.client('/access',{cookie:manager.cookie,body:{itemId,people,roles,version}});
+}
+
 async function runner(s) {
   const {code} = assertStatus(await s.legacy('/runner/pair-codes',{label:'Synthetic host'}),201).data;
   const {token} = assertStatus(await s.call('/runner/pair',{body:{code,runnerName:'Synthetic host'}}),201).data;
@@ -141,7 +145,8 @@ test('client signup and sessions are independent of legacy access; invites bind 
   assert.equal(session.token_hash,await sha256(gc.cookie.split('=')[1]));
   assertStatus(await s.client('/dashboard',{token:owner}),401);
   assertStatus(await s.call('/jobs',{cookie:gc.cookie}),401);
-  const independent = await signup(s,'independent','sub');
+  const independent = await signup(s,'independent','plumber');
+  assert.equal(independent.data.user.roleLabel,'Plumber');
   assert.notEqual(independent.data.project.id,gc.data.project.id);
   assert.equal(independent.data.capabilities.share,false);
   assertStatus(await s.client('/invites',{cookie:independent.cookie,body:{email:'trade@example.test'}}),403);
@@ -200,6 +205,11 @@ test('project architects can add and read construction records without gaining r
   const {record:secretDocument} = assertStatus(await makeRecord(manager.cookie,{title:'Restricted drawing',visibility:'restricted'}),201).data;
   const {record:milestone} = assertStatus(await makeRecord(manager.cookie,{kind:'milestone',title:'Framing inspection',scheduledFor:'2026-11-24'}),201).data;
   const {record:task} = assertStatus(await makeRecord(manager.cookie,{kind:'task',title:'Coordinate framing opening'}),201).data;
+  assertStatus(await s.client('/project-records/'+publicDocument.id,{cookie:architect.cookie}),404);
+  for (const item of [publicDocument,secretDocument,milestone,task]) {
+    const roles=item===secretDocument?['architect_lead']:['architect_lead','architect_designer'];
+    assertStatus(await setAccess(s,manager,item.id,[],roles),200);
+  }
   const architectBoard = assertStatus(await s.client('/dashboard',{cookie:architect.cookie}),200).data;
   assert.deepEqual(new Set(architectBoard.projectRecords.map(record=>record.id)),new Set([publicDocument.id,secretDocument.id,milestone.id,task.id]));
   assert(!Object.hasOwn(architectBoard.projectRecords[0],'details'));
@@ -232,6 +242,8 @@ test('GC subroles enforce shared run access and RFI response and acceptance sepa
   assertStatus(await s.client('/runs/'+restrictedMeeting.id,{cookie:manager.cookie}),200);
   assertStatus(await s.client('/runs/'+restrictedMeeting.id,{cookie:supervisor.cookie}),404);
   assertStatus(await s.client('/runs/'+restrictedMeeting.id,{cookie:employee.cookie}),404);
+  assertStatus(await s.client('/runs/'+submittedRfi.id,{cookie:supervisor.cookie}),404);
+  assertStatus(await setAccess(s,manager,submittedRfi.id,[supervisor.data.user.id]),200);
   assert.deepEqual(assertStatus(await s.client('/dashboard',{cookie:supervisor.cookie}),200).data.runs.map(run=>run.id),[submittedRfi.id]);
   const token = await runner(s);
   const claim = assertStatus(await s.call('/runner/claim',{token,body:{capabilities:['rfi']}}),200).data;
@@ -255,7 +267,8 @@ test('client queue, accepted project history, sharing and review metrics stay wi
   const privateRun = assertStatus(await s.client('/runs',{body:privateBody,cookie:sub.cookie}),201).data.run;
   const duplicate = assertStatus(await s.client('/runs',{body:privateBody,cookie:sub.cookie}),200).data.run;
   assert.equal(duplicate.id,privateRun.id);
-  for (const cookie of [gc.cookie,other.cookie]) assertStatus(await s.client('/runs/'+privateRun.id,{cookie}),404);
+  assertStatus(await s.client('/runs/'+privateRun.id,{cookie:gc.cookie}),200);
+  assertStatus(await s.client('/runs/'+privateRun.id,{cookie:other.cookie}),404);
   assertStatus(await s.legacy('/jobs/'+privateRun.id),404);
   assertStatus(await s.legacy('/jobs/'+privateRun.id+'/apply',{}),404);
   assert.deepEqual(assertStatus(await s.legacy('/jobs'),200).data.jobs,[]);
@@ -286,13 +299,13 @@ test('client queue, accepted project history, sharing and review metrics stay wi
   assertStatus(await s.client('/runs/'+shared.id,{cookie:gc.cookie}),200);
   assert.equal(assertStatus(await s.client('/runs/'+shared.id+'/review',{cookie:gc.cookie,body:assessment}),201).data.review.applied,false);
   const gcDashboard = assertStatus(await s.client('/dashboard',{cookie:gc.cookie}),200).data;
-  assert.deepEqual(gcDashboard.runs.map(run=>run.id),[shared.id]);
+  assert.deepEqual(new Set(gcDashboard.runs.map(run=>run.id)),new Set([privateRun.id,next.id,shared.id]));
   assert.equal(gcDashboard.board.tasks.length,0);
   assert.equal(gcDashboard.evaluation.accuracy,100);
-  assert.equal(gcDashboard.evaluation.assistedSeconds,16.9);
+  assert.equal(gcDashboard.evaluation.assistedSeconds,33.8);
   assertStatus(await s.client('/runs/'+shared.id+'/share',{cookie:sub.cookie,body:{shared:false}}),200);
-  assertStatus(await s.client('/runs/'+shared.id,{cookie:gc.cookie}),404);
-  assert.deepEqual(assertStatus(await s.client('/dashboard',{cookie:gc.cookie}),200).data.runs,[]);
+  assertStatus(await s.client('/runs/'+shared.id,{cookie:gc.cookie}),200);
+  assert.equal(assertStatus(await s.client('/dashboard',{cookie:gc.cookie}),200).data.runs.length,3);
 });
 
 test('extended runner claims select client meeting and daily jobs without claiming legacy extended work',async t=>{
@@ -379,7 +392,7 @@ test('reviewed guidance is opt-in, frozen for retries, and isolated by submitter
   assert.equal(retained[0].version,'1');
   const detail = assertStatus(await s.client('/runs/'+guided.id,{cookie:sub.cookie}),200).data.run;
   assert.deepEqual(detail.guidance,[{id:guidance.id,text,version:1,createdAt:guidance.createdAt}]);
-  assertStatus(await s.client('/runs/'+guided.id,{cookie:gc.cookie}),404);
+  assertStatus(await s.client('/runs/'+guided.id,{cookie:gc.cookie}),200);
   await complete(s,token,guidedClaim,consolidation(guidedClaim));
 
   const sharedSource = assertStatus(await queue(rfi('S1','Clarify the shared electrical sleeve.',{shared:true})),201).data.run;
@@ -423,6 +436,9 @@ test('architect drawings preserve original PDF bytes, deduplicate uploads and st
   assert.equal(first.status,201);
   const {id} = await first.json();
   assert.deepEqual(await (await upload(manager.cookie,bytes)).json(),{id,existing:true});
+  assert.deepEqual((await s.client('/dashboard',{cookie:field.cookie})).data.drawings,[]);
+  assertStatus(await s.client('/drawings/'+id,{cookie:field.cookie}),404);
+  assertStatus(await setAccess(s,manager,id,[],['gc_employee']),200);
   const list = await s.client('/dashboard',{cookie:field.cookie});
   assert.deepEqual(list.data.drawings,[{id,filename,size:bytes.length}]);
   const get = cookie => handle(new Request('https://capstone.example'+PREFIX+'/client/drawings/'+id,{headers:{Cookie:cookie}}),s.env);
@@ -527,4 +543,51 @@ test('bulk priority keeps both groups in order and a drag permutes only authoriz
   assert.deepEqual(await queue(),stillWaiting);
   assert.equal(await claim(),other.id);
   for (const run of dragged.slice(1)) assert.equal(await claim(),run.id);
+});
+test('GC controls person and role access across trades, including existing sessions and the filtered pathway map', async t=>{
+  const s=setup(t), gc=await signup(s,'manager'), outsider=await signup(s,'elsewhere');
+  const author=await inviteTeammate(s,gc,'lead','sub','sub_lead');
+  const electrician=await inviteTeammate(s,gc,'electrical','sub','electrician');
+  const plumber=await inviteTeammate(s,gc,'plumbing','sub','plumber');
+  const extra=await inviteTeammate(s,gc,'field','sub','sub_field');
+  const directory=async u=>assertStatus(await s.client('/access',{cookie:u.cookie}),200).data;
+  const run=assertStatus(await s.client('/runs',{cookie:author.cookie,body:rfi('Coordination','Check the conduit opening.')}),201).data.run;
+  const unrelated=assertStatus(await s.client('/runs',{cookie:plumber.cookie,body:rfi('Drainage','Review the drain location.')}),201).data.run;
+  const read=async u=>(await s.client('/runs/'+run.id,{cookie:u.cookie})).status;
+  s.db.exec('DROP TABLE client_item_access');
+  assert.equal(await read(gc),200);
+  assert.equal(await read(electrician),404);
+  assert.equal((await directory(gc)).members.length,5);
+  assertStatus(await setAccess(s,electrician,run.id,[electrician.data.user.id]),403);
+  assertStatus(await setAccess(s,gc,run.id,[outsider.data.user.id]),400);
+  assertStatus(await setAccess(s,outsider,run.id),404);
+  assertStatus(await setAccess(s,gc,run.id,[extra.data.user.id],['electrician']),200);
+  assertStatus(await setAccess(s,gc,run.id,[],[],0),409);
+  assert.equal(await read(electrician),200);
+  assert.equal(await read(extra),200);
+  assert.equal(await read(plumber),404);
+  const graph=await directory(electrician);
+  assert.deepEqual(graph.items.map(i=>i.id),[run.id]);
+  assert.deepEqual(graph.items[0].readers,[electrician.data.user.id]);
+  assert.ok(!JSON.stringify(graph).includes(extra.data.user.id));
+  assert.ok(!JSON.stringify(graph).includes(unrelated.id));
+  assert.ok(!Object.hasOwn(graph.items[0],'roles'));
+  assert.ok(graph.members.every(p=>!Object.hasOwn(p,'email')));
+  const editRole=(actor,memberId,role,previousRole)=>s.client('/member-role',{cookie:actor.cookie,body:{memberId,role,previousRole}});
+  assertStatus(await editRole(electrician,plumber.data.user.id,'electrician','plumber'),403);
+  assertStatus(await editRole(gc,outsider.data.user.id,'electrician','plumber'),404);
+  assertStatus(await editRole(gc,plumber.data.user.id,'gc_manager','plumber'),400);
+  assertStatus(await editRole(gc,gc.data.user.id,'plumber','gc_manager'),403);
+  assertStatus(await editRole(gc,plumber.data.user.id,'electrician','plumber'),200);
+  assert.equal(await read(plumber),200);
+  assertStatus(await editRole(gc,plumber.data.user.id,'carpenter','plumber'),409);
+  assertStatus(await editRole(gc,plumber.data.user.id,'carpenter','electrician'),200);
+  assert.equal(await read(plumber),404);
+  assertStatus(await setAccess(s,gc,run.id,[],[],1),200);
+  assert.equal(await read(electrician),404);
+  assert.equal(await read(extra),404);
+  assert.equal((await directory(electrician)).items.length,0);
+  assert.deepEqual((await s.client('/dashboard',{cookie:electrician.cookie})).data.runs,[]);
+  assert.equal(await read(author),200);
+  assert.equal(await read(gc),200);
 });

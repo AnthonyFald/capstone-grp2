@@ -56,7 +56,7 @@ export async function reorderQueueSlots(db, items, user, manager) {
       SELECT COUNT(*) AS matches FROM requested r JOIN jobs j ON j.id=r.id
       JOIN client_runs cr ON cr.job_id=j.id
       WHERE j.status='queued' AND ${queueSlot('j')}=r.previous AND cr.project_id=?
-      AND (cr.user_id=? OR (cr.shared=1 AND ?=1))
+      AND (cr.user_id=? OR ?=1)
     )
     INSERT INTO client_queue_order(job_id,slot)
     SELECT id,next FROM requested WHERE (SELECT matches FROM verified)=?

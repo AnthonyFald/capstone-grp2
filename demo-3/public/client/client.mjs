@@ -1,3 +1,5 @@
+import {createTeamPage} from './team.mjs';
+import {trades} from './project-roles.mjs';
 import {extractFile, extractedDocument} from '../document-extract.mjs';
 import {DAILY_REPORT_TEXT_LIMIT, dailyReportFromDocument} from './daily-import.mjs';
 import {localDate} from '../board-model.mjs';
@@ -76,7 +78,7 @@ async function api(path, body) {
   return data;
 }
 
-const pageTitles = {upload:'Upload & queue',reviews:'Reviews',completed:'Completed work',library:'Source records',drawings:'Floor plans'};
+const pageTitles = {upload:'Upload & queue',reviews:'Reviews',completed:'Completed work',library:'Source records',drawings:'Floor plans',team:'Members & access'};
 const pageLinks = [...document.querySelectorAll('[data-page-link]')];
 const pageSections = [...document.querySelectorAll('[data-pages]')];
 let currentPage = '';
@@ -93,6 +95,7 @@ function workspacePage() {
 function showWorkspacePage() {
   const page = workspacePage();
   const changed = page!==currentPage;
+  if (changed && currentPage==='team') teamPage.clear();
   if (changed && currentPage==='upload') queueList.reset();
   currentPage = page;
   for (const group of pageSections) group.hidden = !group.dataset.pages.split(' ').includes(page);
@@ -107,7 +110,7 @@ function showWorkspacePage() {
   }
   document.title = pageTitles[page]+' | '+state.dashboard.project.name+' | Field Office';
   if (changed) {
-    const heading = {upload:state.dashboard.capabilities?.submit===false ? 'queue-heading' : 'start-heading',reviews:'runs-heading',completed:'runs-heading',library:'project-records-heading',drawings:'drawing-heading'}[page];
+    const heading = {upload:state.dashboard.capabilities?.submit===false ? 'queue-heading' : 'start-heading',reviews:'runs-heading',completed:'runs-heading',library:'project-records-heading',drawings:'drawing-heading',team:'team-heading'}[page];
     $('runs-heading').textContent = page==='completed' ? 'Completed work' : 'Reviews';
     $(heading).focus({preventScroll:true});
     window.scrollTo(0,0);
@@ -128,6 +131,7 @@ function paintRoute() {
   $('signout').hidden = !state.dashboard;
   $('workspace-nav').hidden = !state.dashboard;
   if (selected!=='workspace') {
+    teamPage.clear();
     currentPage = '';
     document.title = 'Field Office';
   }
@@ -188,8 +192,9 @@ async function refreshDashboard({quiet = false} = {}) {
 }
 function scheduleRefresh() {
   clearTimeout(state.timer);
-  if (document.hidden || currentView() !== 'workspace' || !arr(state.dashboard?.runs).some(run => active(run.status))) return;
-  state.timer = setTimeout(() => refreshDashboard({quiet:true}), 12000);
+  if (document.hidden || currentView() !== 'workspace' ) return;
+  const processing = arr(state.dashboard?.runs).some(run => active(run.status));
+  if (processing || currentPage==='team') state.timer = setTimeout(() => refreshDashboard({quiet:true}), processing ? 12000 : 30000);
 }
 function authForm(form, path, payload) {
   form.addEventListener('submit', async event => {
@@ -213,6 +218,7 @@ function authForm(form, path, payload) {
   });
 }
 const signupForm = $('signup-form');
+for (const [key,label] of Object.entries(trades)) signupForm.elements.role.add(new Option(label,key));
 function syncSignup() {
   const controls = signupForm.elements;
   const family = controls.role.value;
@@ -221,7 +227,7 @@ function syncSignup() {
   controls.role.disabled = joining;
   $('signup-action').textContent = joining ? 'Join project' : 'Create account';
   $('role-help').textContent = joining ? 'Your invitation determines your role and project permissions.' :
-    family === 'sub' ? 'Start a private project as subcontractor lead.' : 'Start a private project as GC manager.';
+    family === 'gc' ? 'Start a new project as GC manager. To join an existing project, choose Join with code.' : 'Start a separate workspace in this role. To work on your GC’s project, choose Join with code.';
   $('project-name-field').hidden = joining;
   controls.projectName.disabled = joining;
   controls.projectName.required = !joining;
@@ -263,11 +269,15 @@ $('signout').addEventListener('click', async () => {
   }
 });
 
+const teamPage = createTeamPage({$,api,element,button,refresh:()=>refreshDashboard(),openItem:item=>
+  ['rfi','daily','meeting'].includes(item.kind) ? openRun(item.id) : openProjectRecord(item.id)});
 const roleNames = {gc:'General contractor', sub:'Subcontractor', architect:'Architect'};
 function paintDashboard() {
   const {user, project, capabilities, runner, runs, board, sharedBoard, guidance, projectRecords} = state.dashboard;
+  $('team-link').textContent = capabilities?.invite ? 'Members & access' : 'My access';
+  if (currentPage==='team') teamPage.load(state.dashboard);
   const canSubmit = capabilities?.submit !== false;
-  $('project-role').textContent = [user.roleLabel || roleNames[user.role], user.trade].filter(Boolean).join(' · ');
+  $('project-role').textContent = [user.roleLabel || roleNames[user.role], user.trade!==user.roleLabel ? user.trade : ''].filter(Boolean).join(' · ');
   $('project-heading').textContent = project.name;
   $('rename-project').hidden = !capabilities?.invite;
   $('drawing-upload').hidden = !(capabilities?.invite || user.role === 'architect');
@@ -543,7 +553,7 @@ projectRecordForm.addEventListener('submit', async event => {
 });
 
 function paintSavedGuidance(guidance) {
-  const scopes = [['private', 'For private reviews'], ['shared', 'For reviews shared with your GC']];
+  const scopes = [['private', 'Standard review history'], ['shared', 'Coordination history']];
   const groups = [];
   for (const [scope, heading] of scopes) {
     const instructions = arr(guidance?.[scope]);
@@ -609,7 +619,7 @@ function draftStatus(run) {
 function runRow(run) {
   const row = element('article', null, 'run-row');
   const heading = element('div');
-  const scope = run.shared ? 'Shared with GC reviewers' : 'Private';
+  const scope = run.guidanceScope==='shared' ? 'Coordination history' : '';
   const submitter = typeof run.submittedBy === 'string' ? run.submittedBy : run.submittedBy?.name;
   heading.append(workflowLabel(run.kind),element('h3', run.title), element('p', [submitter, scope, shortDate(run.acceptedAt || run.completedAt || run.createdAt)].filter(Boolean).join(' · ')));
   const controls = element('div', null, 'actions');
@@ -733,7 +743,7 @@ function syncGuidanceOption() {
   choice.dataset.scope = scope;
   choice.disabled = !available;
   $('use-guidance-field').hidden = !available;
-  $('use-guidance-note').textContent = available ? `${count} saved ${count === 1 ? 'instruction' : 'instructions'} for ${shared ? 'reviews shared with your GC' : 'private reviews'}.` : '';
+  $('use-guidance-note').textContent = available ? `${count} saved ${count === 1 ? 'instruction' : 'instructions'} for ${shared ? 'coordination history' : 'standard history'}.` : '';
 }
 function syncClassification() {
   const authorized = runForm.elements.dataClassification.value === 'authorized';
@@ -1145,7 +1155,7 @@ function guidanceForm(run) {
   form.append(heading, submit, error, status);
   section.append(
     element('summary', 'Save guidance for future RFI reviews'),
-    element('p', run.guidanceScope === 'shared' ? 'Write an instruction suitable for reviews you share with your GC.' : 'Write an instruction for future private reviews.', 'field-help'),
+    element('p', run.guidanceScope === 'shared' ? 'Write an instruction suitable for reviews using coordination history.' : 'Write an instruction for future standard reviews.', 'field-help'),
     form
   );
   form.addEventListener('submit', async event => {
@@ -1177,7 +1187,7 @@ function renderRun(data, editing = false) {
   $('result-heading').textContent = run.title;
   $('result-kicker').textContent = kinds[run.kind]?.label.toUpperCase() || 'RUN RESULTS';
   const root = $('result-body');
-  const detail = element('p', [shortDate(run.createdAt), run.shared ? 'Shared with GC reviewers' : 'Private'].filter(Boolean).join(' · '), 'result-summary');
+  const detail = element('p', [shortDate(run.createdAt), run.guidanceScope==='shared' ? 'Coordination history' : ''].filter(Boolean).join(' · '), 'result-summary');
   root.replaceChildren(badge(draftStatus(run), run.changesRequested && !run.acceptedAt ? 'waiting' : run.status), detail);
   if (run.useGuidance) {
     const version = Number.isInteger(run.guidanceVersion) ? ` · Version ${run.guidanceVersion}` : '';
@@ -1203,21 +1213,6 @@ function renderRun(data, editing = false) {
   appendSheetReferences(root, JSON.stringify(run.payload));
   const controls = element('div', null, 'result-actions');
   if (active(run.status)) controls.append(button('Check status', () => openRun(run.id)));
-  if (run.canShare) {
-    const share = button(run.shared ? 'Stop sharing with GC' : 'Share with GC', async () => {
-      share.disabled = true;
-      try {
-        await api(`/runs/${encodeURIComponent(run.id)}/share`, {shared:!run.shared});
-        await refreshDashboard({quiet:true});
-        if ($('result-dialog').open) await openRun(run.id);
-      } catch (error) {
-        controls.append(element('p', error.message, 'form-error'));
-      } finally {
-        share.disabled = false;
-      }
-    });
-    controls.append(share);
-  }
   if (controls.childElementCount) root.append(controls);
   if (review) {
     const receipt = element('section', null, 'review-receipt');
@@ -1254,18 +1249,19 @@ $('result-dialog').addEventListener('close', () => {
 });
 
 const inviteForm = $('invite-form');
+for (const [key,label] of Object.entries(trades)) inviteForm.elements.subrole.add(new Option(label,key));
 const inviteRoleHelp = {
-  gc_manager:'Can invite teammates, see shared reviews and restricted records, and accept or respond to RFI drafts.',
-  gc_supervisor:'Can see shared RFIs and respond with changes. Managers accept drafts.',
-  gc_employee:'Can submit and share their own work and see the shared project library.',
+  gc_manager:'Can see all project items, manage access, invite teammates, and review drafts.',
+  gc_supervisor:'Can respond to assigned drafts with changes. Managers accept drafts.',
+  gc_employee:'Can submit and share their own work and read assigned project items.',
   sub_lead:'Can share their work with GC reviewers, accept or respond to their own RFI drafts, and add documents.',
-  sub_field:'Can submit and share their own work and see the shared project library.',
-  architect_lead:'Can see scheduled work and restricted records and add construction documents.',
-  architect_designer:'Can see scheduled work and add construction documents.'
+  sub_field:'Can submit and share their own work and read assigned project items.',
+  architect_lead:'Can upload drawings and add documents, and read assigned project items.',
+  architect_designer:'Can upload drawings and add documents, and read assigned project items.'
 };
 function syncInviteRole() {
   const role = inviteForm.elements.subrole.value;
-  $('invite-role-help').textContent = inviteRoleHelp[role];
+  $('invite-role-help').textContent = inviteRoleHelp[role] || 'Can submit work and read items assigned to this person or trade.';
   $('invite-trade-field').hidden = !role.startsWith('sub_');
   inviteForm.elements.trade.disabled = $('invite-trade-field').hidden;
 }

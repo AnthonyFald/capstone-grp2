@@ -18,6 +18,7 @@
       <a href="#reviews" data-page-link="reviews">Reviews <span id="nav-review-count"></span></a>
       <a href="#completed" data-page-link="completed">Completed <span id="nav-completed-count"></span></a>
       <a href="#library" data-page-link="library">Project library</a>
+      <a href="#team" data-page-link="team" id="team-link">Members &amp; access</a>
     </nav>
     <div class="header-actions"><a id="header-signin" class="button button-quiet" href="#signin">Sign in</a><button type="button" id="signout" class="button button-quiet" hidden>Sign out</button></div>
   </header>
@@ -77,6 +78,13 @@
         <div><p id="project-role" class="kicker"></p><h1 id="project-heading"></h1><p id="workspace-intro" class="lead"></p></div>
         <div class="actions"><button type="button" class="button button-secondary" id="rename-project" hidden>Rename project</button><button type="button" class="button button-secondary" id="refresh">Refresh</button><button type="button" class="button button-primary" id="invite-button" hidden>Invite teammate</button></div>
       </div>
+      <section data-pages="team" class="panel team-panel" hidden aria-labelledby="team-heading">
+        <h2 id="team-heading" tabindex="-1">Members &amp; access</h2>
+        <p id="team-help"></p>
+        <nav class="actions" id="team-tabs" aria-label="Member and access views"></nav>
+        <p id="team-status" role="status"></p>
+        <div id="team-content"></div>
+      </section>
       <div data-pages="upload" hidden>
       <section id="start-workflows" class="workflow-section workspace-workflows" aria-labelledby="start-heading">
         <h2 id="start-heading" tabindex="-1">Upload for review</h2>
@@ -143,7 +151,7 @@
         <ul id="board-list" class="board-list"></ul>
       </section>
       <section id="shared-board" class="panel project-board" aria-labelledby="shared-board-heading" hidden>
-        <div class="section-title"><div><h2 id="shared-board-heading">Reviewed work from shared runs</h2><p>Tasks from reviews you chose to share with your GC.</p></div></div>
+        <div class="section-title"><div><h2 id="shared-board-heading">Coordination history</h2><p>Tasks from your coordination history.</p></div></div>
         <ul id="shared-board-list" class="board-list"></ul>
       </section>
       <section id="saved-guidance" class="panel project-board" aria-labelledby="saved-guidance-heading" hidden>
@@ -180,7 +188,7 @@
       </fieldset>
       <label>Record source<select name="dataClassification"><option value="authorized">Authorized project records</option><option value="synthetic">Sample records</option></select></label>
       <label id="authorization-field" class="check" hidden><input type="checkbox" name="authorized">I have permission to process these records in this workspace.</label>
-      <label id="share-field" class="check" hidden><input type="checkbox" name="shared">Share this review and its source records with authorized GC reviewers.</label>
+      <label id="share-field" class="check" hidden><input type="checkbox" name="shared">Use my coordination history for this review. GC managers set who can read the submission and its source text.</label>
       <div id="use-guidance-field" class="guidance-option" hidden><label class="check"><input type="checkbox" name="useGuidance" disabled>Use saved guidance</label><p class="field-help" id="use-guidance-note"></p></div>
       <p id="intake-note" class="field-help"></p><p class="form-error" role="alert" hidden></p>
       <button type="submit" class="button button-primary wide">Add to review queue <span aria-hidden="true">→</span></button>
@@ -199,6 +207,13 @@
     <div id="result-body" aria-live="polite"></div>
   </dialog>
 
+  <dialog id="team-dialog" class="narrow-dialog" aria-labelledby="team-dialog-title">
+    <div class="dialog-head"><h2 id="team-dialog-title">Manage access</h2><button type="button" class="icon-button" data-close="team-dialog" aria-label="Close">×</button></div>
+    <p id="team-dialog-help" class="field-help"></p>
+    <form id="team-form"><div id="team-fields"></div><p class="form-error" id="team-error" role="alert"></p>
+      <div class="actions"><button type="button" data-close="team-dialog" class="button button-secondary">Cancel</button>
+      <button type="submit" class="button button-primary">Save changes</button></div></form>
+  </dialog>
   <dialog id="invite-dialog" class="narrow-dialog" aria-labelledby="invite-heading">
     <div class="dialog-head"><div><p class="kicker">PROJECT ACCESS</p><h2 id="invite-heading">Invite a teammate</h2></div><button type="button" class="icon-button" data-close="invite-dialog" aria-label="Close invitation">×</button></div>
     <form id="invite-form">
@@ -233,10 +248,10 @@
       <label>Details<textarea name="details" rows="8" maxlength="30000" required></textarea></label>
       <label id="project-record-import" class="button button-secondary file-button">Import PDF, Word, or text<input type="file" accept=".pdf,.docx,.txt"></label>
       <p id="project-record-import-status" class="field-help" role="status" hidden></p>
-      <label id="project-record-visibility" hidden>Visible to<select name="visibility"><option value="project">All project members</option><option value="restricted">GC managers and project architects</option></select></label>
+      <label id="project-record-visibility" hidden>Record classification<select name="visibility"><option value="project">Standard</option><option value="restricted">Restricted</option></select></label>
       <label>Record source<select name="dataClassification"><option value="authorized">Authorized project record</option><option value="synthetic">Sample record</option></select></label>
-      <label id="project-record-authorization" class="check" hidden><input type="checkbox" name="authorized">I have permission to share this record with the selected project roles.</label>
-      <p class="field-help">Project members can read the saved text. Review it before adding the record.</p>
+      <label id="project-record-authorization" class="check" hidden><input type="checkbox" name="authorized">I have permission to store this record in this project.</label>
+      <p class="field-help">You and GC managers can read this record. A GC manager can grant access to other people or roles.</p>
       <p class="form-error" role="alert" hidden></p><button type="submit" class="button button-primary wide">Save project record</button>
     </form>
   </dialog>

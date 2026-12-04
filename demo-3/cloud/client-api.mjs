@@ -1,3 +1,5 @@
+import {accessRole,accessRoles,trades} from '../public/client/project-roles.mjs';
+import {withAccessSchema,readable,readParams,accessDirectory,saveAccess,changeRole} from './member-access.mjs';
 import {withQueueSchema,queueSlot,setQueuePaused,swapQueueSlots,reorderQueueSlots} from './queue-controls.mjs';
 import {applyConsolidation, combinedDocuments, emptyBoard, validateBoardCapacity} from './consolidation.mjs';
 import {publicBoard, readFrozenBoard} from './board-api.mjs';
@@ -99,7 +101,7 @@ function sessionToken(request) {
 async function userFor(request, db) {
   const token = sessionToken(request);
   if (!token) fail(401, 'unauthorized', 'Sign in to open your project.');
-  const user = await db.prepare(`SELECT u.id,u.project_id,u.name,u.email,u.role,u.trade,m.role_key,p.name AS project_name,${joinedProject} FROM client_sessions s JOIN client_users u ON u.id=s.user_id JOIN client_projects p ON p.id=u.project_id LEFT JOIN client_member_roles m ON m.user_id=u.id WHERE s.token_hash=? AND s.expires_at>?`).bind(await digest(token), now()).first();
+  const user = await db.prepare(`SELECT u.id,u.project_id,u.name,u.email,u.role,u.trade,m.role_key,p.name AS project_name,(SELECT 1 FROM client_item_access LIMIT 1) AS access_schema,${joinedProject} FROM client_sessions s JOIN client_users u ON u.id=s.user_id JOIN client_projects p ON p.id=u.project_id LEFT JOIN client_member_roles m ON m.user_id=u.id WHERE s.token_hash=? AND s.expires_at>?`).bind(await digest(token), now()).first();
   if (!user) fail(401, 'unauthorized', 'Your session ended. Sign in again.');
   return user;
 }
@@ -107,7 +109,7 @@ async function userFor(request, db) {
 function accountView(user) {
   const role = memberRole(user);
   return {
-    user:{id:user.id,name:user.name,email:user.email,role:role.family,subrole:user.role_key ?? founderRole(user.role),roleLabel:role.label,trade:user.trade},
+    user:{id:user.id,name:user.name,email:user.email,role:role.family,subrole:user.role_key ?? founderRole(user.role),roleLabel:accessRoles[accessRole(user.role_key ?? founderRole(user.role),user.trade)],trade:user.trade},
     project:{id:user.project_id,name:user.project_name},
     capabilities:capabilitiesFor(user)
   };
@@ -157,12 +159,14 @@ async function signUp(request, env, tools) {
     role = memberRoles[roleKey].family;
     ({project_id:projectId, project_name:projectName, trade} = invitation);
   } else {
+    const specialty = typeof role==='string' && Object.hasOwn(trades,role) ? role : null;
+    if (specialty) { role = 'sub'; trade = trades[specialty]; }
     if (!['gc','sub','architect'].includes(role)) fail(400, 'invalid_role', 'Choose your project role.');
-    roleKey = founderRole(role);
+    roleKey = specialty ? 'sub_field' : founderRole(role);
     if (role==='architect') fail(400, 'invite_required', 'Architects need an invitation from a project manager.');
     projectId = id('project');
     projectName = string(body.projectName, 'Project name', 2, 120);
-    if (role === 'sub' && body.trade) trade = string(body.trade,'Trade or scope',1,100);
+    if (!specialty && role === 'sub' && body.trade) trade = string(body.trade,'Trade or scope',1,100);
   }
   const hash = await passwordHash(credential, salt, env);
   const statements = [];
@@ -173,6 +177,7 @@ async function signUp(request, env, tools) {
   } else {
     statements.push(db.prepare('INSERT INTO client_projects(id,name,created_at) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM client_users)<200').bind(projectId,projectName,at));
     statements.push(db.prepare('INSERT INTO client_users(id,project_id,name,email,role,trade,password_salt,password_hash,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM client_projects WHERE id=?)').bind(userId,projectId,name,address,role,trade,salt,hash,at,projectId));
+    if (roleKey!==founderRole(role)) statements.push(db.prepare('INSERT INTO client_member_roles(user_id,role_key) SELECT ?,? WHERE EXISTS(SELECT 1 FROM client_users WHERE id=?)').bind(userId,roleKey,userId));
   }
   let results;
   try { results = await db.batch(statements); }
@@ -200,9 +205,11 @@ async function signIn(request, env, tools) {
 async function invite(request, db, user, tools) {
   if (!capabilitiesFor(user).invite) fail(403,'forbidden','Only GC managers can invite teammates.');
   const body = await tools.body(request);
-  const roleKey = body.subrole ?? 'sub_lead';
+  const requested = body.subrole ?? 'sub_lead';
+  const specialty = typeof requested==='string' && Object.hasOwn(trades,requested);
+  const roleKey = specialty ? 'sub_field' : requested;
   if (typeof roleKey!=='string' || !Object.hasOwn(memberRoles,roleKey)) fail(400,'invalid_role','Choose a teammate role.');
-  const address = email(body.email), trade = memberRoles[roleKey].family==='sub'&&body.trade ? string(body.trade,'Trade or scope',1,100) : '';
+  const address = email(body.email), trade = specialty ? trades[requested] : memberRoles[roleKey].family==='sub'&&body.trade ? string(body.trade,'Trade or scope',1,100) : '';
   const at = now(), expiresAt = future(48*3600000), code = 'invite_' + random(24);
   const codeHash = await digest(code);
   const [created] = await db.batch([
@@ -210,14 +217,11 @@ async function invite(request, db, user, tools) {
     db.prepare('INSERT INTO client_invite_roles(code_hash,role_key) SELECT ?,? WHERE EXISTS(SELECT 1 FROM client_invites WHERE code_hash=?)').bind(codeHash,roleKey,codeHash)
   ]);
   if (!created.meta?.changes) fail(429,'invite_capacity','This project has reached its open-invitation limit.');
-  return tools.reply({code,expiresAt,roleLabel:memberRoles[roleKey].label},201);
+  return tools.reply({code,expiresAt,roleLabel:accessRoles[accessRole(roleKey,trade)]},201);
 }
 
-const access = `(cr.user_id=? OR (cr.project_id=? AND cr.shared=1 AND (?='all' OR (?='rfi' AND EXISTS(SELECT 1 FROM jobs k WHERE k.id=cr.job_id AND k.kind='rfi')))))`;
-const accessParams = user => {
-  const scope = capabilitiesFor(user).sharedReviews;
-  return [user.id,user.project_id,scope,scope];
-};
+const access = readable('cr.project_id','cr.user_id','cr.job_id');
+const accessParams = readParams;
 const latestEvaluation = 'LEFT JOIN client_evaluations e ON e.id=(SELECT id FROM client_evaluations WHERE job_id=j.id ORDER BY created_at DESC,id DESC LIMIT 1)';
 
 function runView(row, user) {
@@ -349,19 +353,19 @@ function metricsView(rows) {
 }
 
 const recordFields = 'r.id,r.kind,r.visibility,r.classification,r.title,r.scheduled_for,r.created_at,u.name AS author';
-const recordTables = "FROM client_project_records r JOIN client_users u ON u.id=r.author_id WHERE r.project_id=? AND (r.visibility='project' OR ?=1)";
+const recordTables = 'FROM client_project_records r JOIN client_users u ON u.id=r.author_id WHERE '+readable('r.project_id','r.author_id','r.id');
 
 function recordView(row) {
   return {id:row.id,kind:row.kind,visibility:row.visibility,dataClassification:row.classification,title:row.title,scheduledFor:row.scheduled_for,createdAt:row.created_at,author:row.author};
 }
 
 async function listProjectRecords(db, user) {
-  const rows = await db.prepare(`SELECT ${recordFields} ${recordTables} ORDER BY r.created_at DESC,r.id DESC`).bind(user.project_id,capabilitiesFor(user).restricted?1:0).all();
+  const rows = await db.prepare(`SELECT ${recordFields} ${recordTables} ORDER BY r.created_at DESC,r.id DESC`).bind(...readParams(user)).all();
   return (rows.results||[]).map(recordView);
 }
 
 async function readProjectRecord(db, user, recordId, reply) {
-  const row = await db.prepare(`SELECT ${recordFields},r.details ${recordTables} AND r.id=?`).bind(user.project_id,capabilitiesFor(user).restricted?1:0,recordId).first();
+  const row = await db.prepare(`SELECT ${recordFields},r.details ${recordTables} AND r.id=?`).bind(...readParams(user),recordId).first();
   if (!row) fail(404,'not_found','This project record is unavailable.');
   return reply({record:{...recordView(row),details:row.details}});
 }
@@ -389,7 +393,7 @@ async function addProjectRecord(request, db, user, tools) {
     SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM client_project_records WHERE project_id=?)<80
     AND (SELECT COUNT(*) FROM client_project_records)<600`).bind(recordId,user.project_id,user.id,kind,visibility,dataClassification,name,content,date,at,user.project_id).run();
   if (!created.meta?.changes) {
-    const existing = await db.prepare(`SELECT ${recordFields},r.details ${recordTables} AND r.id=? AND r.author_id=?`).bind(user.project_id,1,recordId,user.id).first();
+    const existing = await db.prepare(`SELECT ${recordFields},r.details ${recordTables} AND r.id=? AND r.author_id=?`).bind(...readParams(user),recordId,user.id).first();
     if (!existing) fail(429,'record_capacity','The free demo has reached its project-record limit.');
     if (existing.kind!==kind || existing.visibility!==visibility || existing.classification!==dataClassification || existing.title!==name || existing.details!==content || existing.scheduled_for!==date) fail(409,'idempotency_conflict','This request ID belongs to a different record.');
     return tools.reply({record:recordView(existing)});
@@ -452,8 +456,8 @@ async function dashboard(db, user, reply) {
   const guidance = {private:[],shared:[]};
   for (const row of active.results||[]) guidance[row.shareable?'shared':'private'].push(guidanceView(row));
   const projectRecords = await listProjectRecords(db,user);
-  const drawings = await db.prepare('SELECT id,filename,size FROM client_drawings WHERE project_id=? ORDER BY filename COLLATE NOCASE,id').bind(user.project_id).all();
-  return reply({...accountView(user), drawings:drawings.results, runner:{online:!!lastSeenAt&&Date.parse(lastSeenAt)>Date.now()-90000,lastSeenAt},queuePaused:!!paused,runs:rows.map(row=>({...runView(row,user),...(row.status==='queued' ? {slot:row.queue_slot} : {})})),board,sharedBoard,projectRecords,guidance,evaluation:metricsView(rows)});
+  const drawings = await db.prepare('SELECT id,filename,size FROM client_drawings d WHERE '+readable('d.project_id','d.author_id','d.id')+' ORDER BY filename COLLATE NOCASE,id').bind(...readParams(user)).all();
+  return reply({...accountView(user), drawings:drawings.results, runner:{online:!!lastSeenAt&&Date.parse(lastSeenAt)>Date.now()-90000,lastSeenAt},queuePaused:!!paused,runs:rows.map(row=>({...runView(row,user),...(row.status==='queued' && (row.user_id===user.id || capabilitiesFor(user).invite) ? {slot:row.queue_slot} : {})})),board,sharedBoard,projectRecords,guidance,evaluation:metricsView(rows)});
 }
 
 async function queue(request, db, user, tools) {
@@ -589,7 +593,14 @@ export async function handleClient(request, env, route, tools) {
     if (token) await db.prepare('DELETE FROM client_sessions WHERE token_hash=?').bind(await digest(token)).run();
     return setSessionCookie(request,tools.reply({signedOut:true}),'',0);
   }
-  const user = await userFor(request,db);
+  const user = await withAccessSchema(db,()=>userFor(request,db));
+  return authenticated(request,db,user,name,method,tools);
+}
+
+async function authenticated(request,db,user,name,method,tools) {
+  if (name==='/access' && method==='GET') return accessDirectory(db,user,tools.reply);
+  if (name==='/access' && method==='POST') return saveAccess(db,user,await tools.body(request),tools.reply,fail);
+  if (name==='/member-role' && method==='POST') return changeRole(db,user,await tools.body(request),tools.reply,fail);
   if (name==='/project-name' && method==='POST') {
     if (!capabilitiesFor(user).invite) fail(403,'forbidden','Only GC managers can rename the project.');
     const title = string((await tools.body(request)).name,'Project name',2,120);
@@ -601,7 +612,7 @@ export async function handleClient(request, env, route, tools) {
     return saveDrawing(request,db,user,{reply:tools.reply,fail});
   }
   const drawingMatch = name.match(/^\/drawings\/(drawing_[a-f0-9-]+)$/);
-  if (drawingMatch && method==='GET') return openDrawing(db,user.project_id,drawingMatch[1],fail);
+  if (drawingMatch && method==='GET') return openDrawing(db,user,drawingMatch[1],fail);
   if (method==='POST' && name==='/queue-control') return queueAction(request,db,user,tools);
   if (method==='GET' && name==='/dashboard') return dashboard(db,user,tools.reply);
   if (method==='POST' && name==='/runs') return queue(request,db,user,tools);

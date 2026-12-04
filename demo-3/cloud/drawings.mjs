@@ -1,3 +1,4 @@
+import {readable,readParams} from './member-access.mjs';
 export const drawingLimit = 5 * 1024 * 1024;
 const chunkSize = 96 * 1024;
 
@@ -27,7 +28,7 @@ export async function saveDrawing(request, db, user, {reply, fail}) {
   for (const piece of pieces) { bytes.set(piece, offset); offset += piece.length; }
   if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') fail(400, 'invalid_pdf', 'This file needs a PDF header.');
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
-  const existing = () => db.prepare('SELECT id FROM client_drawings WHERE project_id=? AND sha256=?').bind(user.project_id, hash).first();
+  const existing = () => db.prepare('SELECT id FROM client_drawings d WHERE sha256=? AND '+readable('d.project_id','d.author_id','d.id')).bind(hash,...readParams(user)).first();
   const saved = await existing();
   if (saved) return reply({id:saved.id, existing:true});
   const id = 'drawing_' + crypto.randomUUID();
@@ -47,11 +48,11 @@ export async function saveDrawing(request, db, user, {reply, fail}) {
   if (insert.meta.changes) return reply({id, existing:false},201);
   const concurrent = await existing();
   if (concurrent) return reply({id:concurrent.id, existing:true});
-  fail(429,'drawing_capacity','Drawing storage is full.');
+  fail(429,'drawing_capacity','This drawing could not be added. Ask a GC manager to check the drawing library and storage limit.');
 }
 
-export async function openDrawing(db, projectId, id, fail) {
-  const drawing = await db.prepare('SELECT filename,size FROM client_drawings WHERE id=? AND project_id=?').bind(id,projectId).first();
+export async function openDrawing(db, user, id, fail) {
+  const drawing = await db.prepare('SELECT filename,size FROM client_drawings d WHERE id=? AND '+readable('d.project_id','d.author_id','d.id')).bind(id,...readParams(user)).first();
   if (!drawing) fail(404,'not_found','Drawing not found.');
   const {results} = await db.prepare('SELECT position,content FROM client_drawing_chunks WHERE drawing_id=? ORDER BY position').bind(id).all();
   const bytes = new Uint8Array(drawing.size);
